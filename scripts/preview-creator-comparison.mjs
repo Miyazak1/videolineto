@@ -1,0 +1,25 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import http from 'node:http';
+import {createHash} from 'node:crypto';
+import {hash} from '../src/discovery/candidates.mjs';
+import {creatorComparisonPage} from './lib/creator-comparison-page.mjs';
+const [source,out]=process.argv.slice(2);
+if(![source,out].every(p=>path.isAbsolute(p??'')))throw Error('explicit absolute batch and independent output directories required');
+if(path.resolve(source)===path.resolve(out))throw Error('independent preview required');
+const raw=await fs.readFile(path.join(source,'result.json')),status=JSON.parse(await fs.readFile(path.join(source,'status.json'),'utf8'));
+const digest=createHash('sha256').update(raw).digest('hex');
+// Match the runtime's canonical JSON digest; keep byte SHA256 as a separate export receipt.
+if(hash(JSON.parse(raw))!==status.resultDigest)throw Error('frozen result digest mismatch');
+if(status.state!=='completed')throw Error('completed live result required for this preview');
+const report=JSON.parse(raw);if(report.scope.runId!==status.id||report.businessWrites!==0||report.shortlistConfirmed!==false)throw Error('result scope mismatch');
+await fs.mkdir(out,{recursive:true});const html=creatorComparisonPage(report);
+await fs.writeFile(path.join(out,'preview.html'),html);await fs.writeFile(path.join(out,'report.json'),raw);
+await fs.writeFile(path.join(out,'provenance.json'),JSON.stringify({source,runId:status.id,resultDigest:status.resultDigest,resultByteSha256:digest,sourceKind:status.sourceKind,createdAt:new Date().toISOString(),businessWrites:0,paidCalls:0,sourceModified:false},null,2));
+const assets=new Map([['/',{body:html,type:'text/html'}],['/report.json',{body:raw,type:'application/json'}]]);
+const server=http.createServer((req,res)=>{const send=(code,body,type='text/plain')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});res.end(req.method==='HEAD'?undefined:body);};
+ const origin='http://127.0.0.1:'+server.address().port;
+ if(req.headers.host!==new URL(origin).host||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')return send(403,'Loopback preview only');
+ if(!['GET','HEAD'].includes(req.method))return send(405,'Read only');const asset=assets.get(req.url);if(!asset)return send(404,'Not found');send(200,asset.body,asset.type);
+});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const info={url:'http://127.0.0.1:'+server.address().port,out,source,readOnly:true};await fs.writeFile(path.join(out,'server.json'),JSON.stringify(info,null,2));console.log(JSON.stringify(info));
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close());

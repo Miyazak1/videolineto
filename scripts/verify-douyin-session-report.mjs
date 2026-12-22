@@ -1,0 +1,21 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const out=process.argv[2];if(!path.isAbsolute(out??''))throw new Error('absolute report directory required');
+const report=JSON.parse(await fs.readFile(path.join(out,'report.json'),'utf8'));
+const{chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1130-1169-0_26.1130.1169.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+const browser=await chromium.launch({channel:'msedge',headless:true,chromiumSandbox:true});const checks=[];
+try{const page=await browser.newPage({viewport:{width:1440,height:1000}});const requests=[],errors=[];page.on('request',r=>requests.push(r.url()));page.on('pageerror',e=>errors.push(e.name));
+ await page.goto(pathToFileURL(path.join(out,'preview.html')).href);
+ assert.equal(await page.locator('article').count(),2);assert.equal(await page.locator('tbody tr').count(),6);checks.push('two_authors_four_context_rows');
+ assert.ok(report.authors.every(a=>a.outcome==='session_comparison_inconclusive'&&!a.rootCauseProven));checks.push('inconclusive_not_causal_claim');
+ assert.ok((await page.locator('body').innerText()).includes('不能作账号权限归因'));checks.push('uncertainty_visible');
+ assert.equal(await page.locator('input,button,form,script').count(),0);checks.push('no_mutation_controls');
+ assert.ok(requests.every(u=>u.startsWith('file:')));assert.deepEqual(errors,[]);checks.push('no_external_requests_or_page_errors');
+ await page.screenshot({path:path.join(out,'desktop.png')});await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);checks.push('mobile_width_contained');
+ await page.screenshot({path:path.join(out,'mobile.png')});
+}finally{await browser.close();}
+await fs.writeFile(path.join(out,'browser-verification.json'),JSON.stringify({passed:checks.length,checks},null,2));console.log(JSON.stringify({passed:checks.length,checks}));

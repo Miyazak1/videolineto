@@ -1,0 +1,14 @@
+export function paginationWaitResolved(wait){
+ if(wait?.state==='ready')return true;
+ return wait?.recoveredAfterWaitDeadline===true&&Number.isInteger(wait.afterDrainPages)&&Number.isInteger(wait.snapshot?.pages)&&wait.afterDrainPages>wait.snapshot.pages&&Number.isFinite(Date.parse(wait.afterDrainAt))&&Number.isFinite(Date.parse(wait.finishedAt))&&Date.parse(wait.afterDrainAt)>=Date.parse(wait.finishedAt);
+}
+export function summarizePaginationEvidence(row){const waits=row?.recent?.paginationReadiness??[];return {version:'pagination-evidence.1',contiguousPages:row?.recent?.pagination?.contiguousPages??null,readyWaits:waits.filter(w=>w.state==='ready').length,lateResolvedWaits:waits.filter(w=>w.state!=='ready'&&paginationWaitResolved(w)).length,unresolvedWaits:waits.filter(w=>!paginationWaitResolved(w)).length,inconsistentLateFlags:waits.filter(w=>w.recoveredAfterWaitDeadline&&!paginationWaitResolved(w)).length,fullAccountCoverageVerified:false};}
+export function planNaturalPageRecovery(row,{used=0,maximum=2,accessStopReason=null}={}){
+ const waits=row?.recent?.paginationReadiness??[],stop=row?.recent?.stopReason??'',explicitTimeout=['pagination_loading_timeout','initial_profile_loading_timeout','pagination_cursor_stalled'].includes(stop)||!stop&&waits.some(w=>!paginationWaitResolved(w));
+ if(/login|verification|cancelled|time_limit|navigation_limit|session_lost|browser_session|identity_changed/.test(accessStopReason??''))return{allowed:false,reason:'access_or_session_gate'};
+ if(!explicitTimeout)return{allowed:false,reason:'no_natural_page_fault'};
+ if(used>=maximum)return{allowed:false,reason:'session_recovery_budget_exhausted'};
+ if(!row.basic?.identityBound)return{allowed:false,reason:'identity_not_bound'};
+ return{allowed:true,reason:'natural_pagination_fault_revisit_once',mode:'new_isolated_observation_same_browser_not_original_request_replay',preserveOriginal:true};
+}
+export function evaluatePageRecovery(before,after,{accessStopReason=null}={}){const accessGated=/login|verification|cancelled|time_limit|navigation_limit|browser_session|session_lost|identity_changed/.test(accessStopReason??''),afterFault=accessGated||(after?.recent?.paginationReadiness??[]).some(w=>!paginationWaitResolved(w))||/loading_timeout|cursor_stalled/.test(after?.recent?.stopReason??'')||(after?.responseReads??[]).some(r=>r.kind==='post'&&['hard_timeout','failed','platform_status_not_success'].includes(r.state));return{sameCreator:Boolean(before&&after&&before.creatorId===after.creatorId),transportRecovered:Boolean(after&&before?.creatorId===after.creatorId&&after.basic?.identityBound&&!afterFault&&after.recent?.pagination?.contiguousPages>0),beforeSamples:before?.recent?.works?.length??0,afterSamples:after?.recent?.works?.length??0,sampleTargetReached:after?.recent?.stopReason==='recent_target_reached',accessGated,originalReplaced:false,causeVerified:false};}

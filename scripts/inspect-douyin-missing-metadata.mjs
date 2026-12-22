@@ -1,0 +1,24 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+const [input,out]=process.argv.slice(2);if(!input||!path.isAbsolute(out??''))throw new Error('input and new absolute output required');
+const report=JSON.parse(await fs.readFile(input,'utf8'));
+const targets=report.authors.flatMap(a=>a.coverage.missingKnownRecentWorks.map(workId=>({creatorId:a.creatorId,workId})));
+if(targets.length!==2)throw new Error('two known missing works required');await fs.mkdir(out);
+const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1130-1169-0_26.1130.1169.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+const context=await chromium.launchPersistentContext('E:/CodexData/build/videoline/douyin-browser-capture-20261203-01/browser',{channel:'msedge',headless:false,chromiumSandbox:true,viewport:{width:1440,height:1000}});
+const page=context.pages()[0],results=[];let current=null;const pending=new Set();
+const receive=async res=>{const row=current;if(!row)return;try{const url=new URL(res.url());if(url.hostname!=='www.douyin.com'||!url.pathname.endsWith('/aweme/detail/')||!res.headers()['content-type']?.includes('json'))return;
+ let timer;const raw=await Promise.race([res.text(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('timeout')),6000);})]).finally(()=>clearTimeout(timer));if(current!==row||raw.length>2000000)return;
+ const v=JSON.parse(raw).aweme_detail;if(v?.aweme_id!==row.workId||v.author?.sec_uid!==row.creatorId)return;
+ row.flags=Object.fromEntries(['is_ads','aweme_type','is_top','is_story','distribute_type'].filter(k=>['boolean','number'].includes(typeof v[k])).map(k=>[k,v[k]]));
+ row.status=Object.fromEntries(['is_delete','private_status','is_prohibited','in_review'].filter(k=>['boolean','number'].includes(typeof v.status?.[k])).map(k=>[k,v.status[k]]));
+ row.observedAt=new Date().toISOString();
+}catch{row.responseReadFailed=true;}};
+const listener=res=>{const p=receive(res);pending.add(p);p.finally(()=>pending.delete(p));};page.on('response',listener);
+try{for(const target of targets){const row={...target,flags:null,status:null};results.push(row);current=row;
+ await page.goto(`https://www.douyin.com/video/${row.workId}`,{waitUntil:'commit',timeout:18000}).catch(()=>{});
+ await page.locator('h1').first().waitFor({timeout:10000}).catch(()=>{});await Promise.allSettled([...pending]);current=null;
+ await fs.writeFile(path.join(out,'metadata.json'),JSON.stringify({sourceKind:'live_browser',results,paidCalls:0,businessWrites:0},null,2));
+}}finally{current=null;page.off('response',listener);await Promise.allSettled([...pending]);await context.close();}
+console.log(JSON.stringify(results));

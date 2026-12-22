@@ -1,0 +1,29 @@
+{
+  "version": "douyin-coverage-cohort-plan.1",
+  "selection": "convenience_sample_fixed_before_live_outcomes",
+  "newSampleTarget": 12,
+  "limits": {"profileScrolls": 6, "navigationLimit": 64, "responseReadMs": 6000},
+  "samples": [
+    {"sampleId":"n01","cohort":"new","group":"study_education","seedWorkId":"7712768532840320290","searchQuery":"site:www.douyin.com/video/ 留学 2026-11"},
+    {"sampleId":"n02","cohort":"new","group":"study_education","seedWorkId":"7708856689243557156","searchQuery":"site:www.douyin.com/video/ 留学 2026-11"},
+    {"sampleId":"n03","cohort":"new","group":"study_education","seedWorkId":"7714800324669721899","searchQuery":"site:www.douyin.com/video/ 留学 2026-11"},
+    {"sampleId":"n04","cohort":"new","group":"study_education","seedWorkId":"7705736965567630628","searchQuery":"site:www.douyin.com/video/ 留学 2026-11"},
+    {"sampleId":"n05","cohort":"new","group":"study_education","seedWorkId":"7708022698164951140","searchQuery":"site:www.douyin.com/video/ 留学 2026-11"},
+    {"sampleId":"n06","cohort":"new","group":"study_education","seedWorkId":"7710619643261504806","searchQuery":"site:www.douyin.com/video/ 留学 2026-11"},
+    {"sampleId":"n07","cohort":"new","group":"food_life","seedWorkId":"7713945548421017316","searchQuery":"site:douyin.com/video/ 做饭 日常 2026 11月"},
+    {"sampleId":"n08","cohort":"new","group":"food_life","seedWorkId":"7713053404860253403","searchQuery":"site:douyin.com/video/ 做饭 日常 2026 11月"},
+    {"sampleId":"n09","cohort":"new","group":"photography_skill","seedWorkId":"7711273230984899812","searchQuery":"site:www.douyin.com/video/ 摄影 2026-11"},
+    {"sampleId":"n10","cohort":"new","group":"photography_skill","seedWorkId":"7711666723346288719","searchQuery":"site:www.douyin.com/video/ 摄影 2026-11"},
+    {"sampleId":"n11","cohort":"new","group":"travel_life","seedWorkId":"7713924572987138383","searchQuery":"site:www.douyin.com/video/ 旅行 vlog 2026-11"},
+    {"sampleId":"n12","cohort":"new","group":"travel_life","seedWorkId":"7714427862820670691","searchQuery":"site:www.douyin.com/video/ 旅行 vlog 2026-11"},
+    {"sampleId":"h01","cohort":"historical_recheck","group":"study_education","seedWorkId":"7686413760802856950","searchQuery":"prior_pilot_seed"},
+    {"sampleId":"h02","cohort":"historical_recheck","group":"study_education","seedWorkId":"7702036826336283913","searchQuery":"prior_pilot_seed"},
+    {"sampleId":"h03","cohort":"historical_recheck","group":"study_education","seedWorkId":"7709089965942131987","searchQuery":"prior_pilot_seed"},
+    {"sampleId":"h04","cohort":"historical_recheck","group":"study_education","seedWorkId":"7714802970826689855","searchQuery":"prior_pilot_seed"}
+  ],
+  "reservesForDuplicateAuthorsOnly": [
+    {"sampleId":"r01","cohort":"new","group":"study_education","seedWorkId":"7707893398761393458","searchQuery":"site:www.douyin.com/video/ 留学 2026-11"},
+    {"sampleId":"r02","cohort":"new","group":"photography_skill","seedWorkId":"7710905505339002495","searchQuery":"site:www.douyin.com/video/ 摄影 2026-11"}
+  ],
+  "boundaries": ["cached_search_only_selects_entry_urls_not_live_identity_or_metrics", "one_external_seed_per_author_not_full_account_prevalence", "profile_derived_controls_not_pooled_with_external_seed_rate", "historical_rechecks_reported_separately", "duplicates_retained_not_counted_twice", "failures_retained_not_replaced_by_successes", "not_random_not_platform_prevalence"]
+}

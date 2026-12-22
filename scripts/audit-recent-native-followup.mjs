@@ -1,0 +1,13 @@
+import fs from 'node:fs/promises';import {DatabaseSync} from 'node:sqlite';import {hash} from '../src/discovery/candidates.mjs';
+const build='E:/CodexData/build/videoline/',root=build+'durable-chat-live-20261210-01';
+const db=new DatabaseSync(root+'/data/durable-goals.sqlite',{readOnly:true});
+const goal=db.prepare('SELECT id,state,authorization,revision,epoch,digest,checkpoint,reason FROM goals WHERE id=?').get('target_02ec18d27c904cefb7e81213d3227427');
+const worker=db.prepare('SELECT state,pid,active_goal FROM worker_slots').get();const pages=db.prepare('SELECT count(*) AS n FROM discovery_pages WHERE goal=?').get(goal.id).n;const candidates=db.prepare('SELECT count(*) AS n FROM candidates WHERE goal=?').get(goal.id).n;db.close();
+const old=new DatabaseSync(build+'durable-chat-live-20261208-03/data/durable-goals.sqlite',{readOnly:true});const base=JSON.parse(await fs.readFile(build+'qualification-review-20261209-01/all-goals-before.json','utf8')),digests={};
+for(const table of Object.keys(base.digests))digests[table]=hash(old.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());old.close();
+const originalBusinessUnchanged=JSON.stringify(digests)===JSON.stringify(base.digests),dailyHash=hash(await fs.readFile('C:/Users/pc/.dsh/profiles/desktop/package.json','utf8'));
+const dailyUnchanged=dailyHash==='7bcf52ce0ddd2d751d2cf47bcde8931e77ace446927ba5a70492ca311dc37ff9';
+const gate=(await fs.readFile(root+'/worker/data/manual-diagnostics/a828686c-0fc7-43a9-8638-41e614e5c8d9.jsonl','utf8')).trim().split('\n').map(JSON.parse);
+const report={at:new Date().toISOString(),goal,worker,pages,candidates,originalBusinessUnchanged,dailyUnchanged,digests,dailyHash,gate:gate.filter(r=>['gate_started','gate_ended','captcha_business_status'].includes(r.kind)),enabledVersion:JSON.parse(await fs.readFile(build+'durable-chat-live-20261210-04/plugin/package.json','utf8')).version,realDeepScrollVerified:false,postNativeSilentCollectionVerified:false,notes:['Native comparison code 200 and visible video results verified separately','Fresh headless context challenged before discovery; no new data','Explicit pause retains original checkpoint; no human takeover pending']};
+if(!originalBusinessUnchanged||!dailyUnchanged||goal.state!=='paused'||goal.revision!==27||worker.active_goal!==null||pages!==9||candidates!==6)throw Error('final_preservation_or_pause_check_failed');
+await fs.writeFile(build+'durable-chat-live-20261210-04/reports/native-return-silent-followup-01.json',JSON.stringify(report,null,2),{flag:'wx'});console.log(JSON.stringify({goal:goal.state,revision:goal.revision,worker,originalBusinessUnchanged,dailyUnchanged,pages,candidates,enabledVersion:report.enabledVersion}));

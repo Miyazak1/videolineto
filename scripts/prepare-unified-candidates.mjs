@@ -1,0 +1,10 @@
+import fs from'node:fs/promises';import path from'node:path';import{hash}from'../src/discovery/candidates.mjs';
+const[sourceFile,captureFile,cohortFile,firstTrialFile,controlFile,out]=process.argv.slice(2);
+const[source,capture,cohort,first,control]=await Promise.all([sourceFile,captureFile,cohortFile,firstTrialFile,controlFile].map(async p=>JSON.parse(await fs.readFile(p,'utf8'))));
+if(source.version!=='douyin-search-trial.1'||source.result.authors.length!==24||capture.sourceRunDigest!==hash(source)||capture.rows.length!==22)throw Error('immutable source or ownership snapshot mismatch');
+const seen=new Set(capture.targets.map(t=>t.creatorId)),missing=source.result.authors.filter(a=>!seen.has(a.creatorId));if(missing.length!==2)throw Error('exactly two uncovered accounts required');await fs.mkdir(out);
+await fs.writeFile(path.join(out,'two-profile-plan.json'),JSON.stringify({version:'ownership-subset-plan.1',sourceRunDigest:hash(source),targetCreatorIds:missing.map(a=>a.creatorId),frozenAt:new Date().toISOString()},null,2));
+const knownIds=[...new Set([...cohort.samples.map(r=>r.creatorId),...first.result.authors.map(a=>a.creatorId),...source.result.authors.map(a=>a.creatorId),...control.result.authors.map(a=>a.creatorId)].filter(Boolean))];
+const plan={version:'unified-candidates-stage-plan.1',sourceFile,captureFile,sourceRunDigest:hash(source),captureDigest:hash(capture),coveredAccounts:24,missingProfiles:missing.map(a=>({creatorId:a.creatorId,name:a.name})),holdout:{keywords:['加拿大 本科 留学 学长','澳洲 本科 留学 学姐'],rule:source.need.rule,maxAuthors:6,maxWorks:4,maxMinutes:6,maxNavigations:50,personalIpOnly:true,targetedSupplement:true},knownCreatorIds:knownIds,
+ noBusinessWrites:true,noPaidCalls:true,validation:'new_account_pipeline_validation_not_independently_labeled_accuracy',frozenAt:new Date().toISOString()};
+await fs.writeFile(path.join(out,'stage-plan.json'),JSON.stringify(plan,null,2));console.log(JSON.stringify({out,missing:plan.missingProfiles,excludedKnownCreators:knownIds.length}));

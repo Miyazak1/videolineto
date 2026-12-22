@@ -1,0 +1,2 @@
+import {startTriagePreview} from './lib/triage-preview-server.mjs';
+const a=process.argv.slice(2);if(a.length!==4||a[0]!=='--report'||a[2]!=='--out-dir')throw new Error('--report <absolute triage.json> --out-dir <new absolute output> required');const preview=await startTriagePreview({reportFile:a[1],outDir:a[3]});console.log(JSON.stringify({state:'ready',origin:preview.origin,executionAllowed:false}));for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>preview.close().catch(()=>{process.exitCode=1;}));

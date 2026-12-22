@@ -1,0 +1,113 @@
+{
+  "version": "metric-source-options.1",
+  "checkedAt": "2026-12-05",
+  "sources": [
+    {
+      "id": "browser_public_profile",
+      "name": "普通浏览器公开资料",
+      "metrics": [
+        "followers"
+      ],
+      "granularity": "creator_snapshot",
+      "measurement": "reported_total",
+      "scope": "public_profile_observation",
+      "accessRequired": "authorized_local_browser",
+      "verification": "real_sample_verified",
+      "note": "粉丝响应值已在真实账号与页面约数核对，保留字段口径；不代表任意账号均可获取。",
+      "url": null
+    },
+    {
+      "id": "browser_public_interactions",
+      "name": "普通浏览器公开互动",
+      "metrics": [
+        "likes",
+        "comments",
+        "favorites",
+        "shares"
+      ],
+      "granularity": "work_total",
+      "measurement": "reported_total",
+      "scope": "public_work_observation",
+      "accessRequired": "authorized_local_browser",
+      "verification": "real_sample_verified",
+      "note": "已完成真实样本及二次观察；不保证所有账号覆盖，未取得可靠播放量。",
+      "url": null
+    },
+    {
+      "id": "xingtu_creator_median",
+      "name": "巨量星图达人统计",
+      "metrics": [
+        "plays"
+      ],
+      "granularity": "creator_median",
+      "measurement": "reported_aggregate",
+      "scope": "registered_creator_profiles",
+      "accessRequired": "xingtu_customer_access",
+      "verification": "official_docs_and_login_surface_only",
+      "note": "官方资料包含播放中位数；不能作为每条视频的实际播放量。尚未登录查数。",
+      "url": "https://www.xingtu.cn/help-center/demander/114908"
+    },
+    {
+      "id": "xingtu_expected_reach",
+      "name": "巨量星图预期播放",
+      "metrics": [
+        "plays"
+      ],
+      "granularity": "creator_estimate",
+      "measurement": "estimate",
+      "scope": "registered_creator_profiles",
+      "accessRequired": "xingtu_customer_access",
+      "verification": "official_docs_only",
+      "note": "预期值与非营销流量有独立口径，不混入实际累计播放。",
+      "url": "https://www.xingtu.cn/help-center/demander/142935"
+    },
+    {
+      "id": "hot_rank_work_plays",
+      "name": "热点榜单作品数据",
+      "metrics": [
+        "plays"
+      ],
+      "granularity": "work_total",
+      "measurement": "reported_total",
+      "scope": "ranked_works_only",
+      "accessRequired": "hotspot_source_access",
+      "verification": "supplier_docs_and_platform_auth_surface_only",
+      "note": "供应商资料称部分榜单有播放数据；只覆盖榜单内作品，未验证本项目目标视频。当前平台入口跳转登录。",
+      "url": "https://everyinfra.com/douyin-api/billboard_high_completion"
+    },
+    {
+      "id": "author_authorized_export",
+      "name": "作者授权后台或导出",
+      "metrics": [
+        "plays",
+        "likes",
+        "comments",
+        "favorites",
+        "shares"
+      ],
+      "granularity": "work_total",
+      "measurement": "reported_total",
+      "scope": "authorized_author_works",
+      "accessRequired": "author_authorization_and_export",
+      "verification": "official_permission_docs_only",
+      "note": "仅在作者真实授权或提供导出后验证，不能用己方账号代替作者授权。",
+      "url": "https://open.douyin.com/platform/resource/docs/accession-guide/type-and-permission/"
+    },
+    {
+      "id": "tikhub_multi_statistics",
+      "name": "TikHub专用批量统计",
+      "metrics": [
+        "plays",
+        "likes",
+        "shares"
+      ],
+      "granularity": "work_total",
+      "measurement": "reported_total",
+      "scope": "supplier_supported_public_works",
+      "accessRequired": "tikhub_key_and_call_ceiling",
+      "verification": "supplier_docs_only",
+      "note": "可替换候选供应商之一；已准备有限验证清单，未发生实际调用，不能预先宣称可靠。",
+      "url": "https://docs.tikhub.io/256258480e0"
+    }
+  ]
+}

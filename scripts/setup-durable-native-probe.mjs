@@ -1,0 +1,14 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {loadIsolation,parseOptions} from './lib/isolation.mjs';
+const o=parseOptions(process.argv.slice(2),['--isolation-manifest']),m=loadIsolation(o['--isolation-manifest']);
+if(!m.runId.startsWith('durable-chat-'))throw Error('dedicated durable Chat preflight root required');
+const config=JSON.parse(await fs.readFile(path.join(m.runRoot,'chat-config.json'),'utf8'));if(config.dataRoot!==m.dataRoot||!config.durableGoalDatabase.startsWith(m.dataRoot))throw Error('isolated goal storage required');
+const dir=path.join(m.hostHome,'profiles','media-chat');await fs.mkdir(dir,{recursive:true});
+await fs.writeFile(config.grantRef,JSON.stringify({version:1,grants:[]}),{flag:'wx'});
+await fs.writeFile(path.join(dir,'package.json'),JSON.stringify({name:'durable-goal-native-preflight',private:true,dependencies:{'videoline-media-chat':'link:'+m.pluginRoot.replaceAll('\\','/')},dsh:{profile:{bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app','videoline-media-chat']}}},null,2),{flag:'wx'});
+await fs.writeFile(path.join(dir,'cordis.yml'),'[]\n',{flag:'wx'});await fs.mkdir(path.join(dir,'node_modules'),{recursive:true});await fs.symlink(m.pluginRoot,path.join(dir,'node_modules','videoline-media-chat'),'junction');
+const probe=pathToFileURL(path.join(m.runRoot,'chat-probe.mjs')).href;
+await fs.writeFile(path.join(dir,'cordis.patch.yml'),`- id: hmr\n  disabled: true\n- id: session-telemetry-otel\n  disabled: true\n- id: session-title-llm\n  disabled: true\n- id: web-runtime\n  config:\n    openBrowser: false\n    printUrl: false\n    surfaceContext: true\n- insert:\n    - id: media-chat-probe\n      name: ${JSON.stringify(probe)}\n      config:\n        manifestFile: ${JSON.stringify(o['--isolation-manifest'])}\n        workspaceRoot: ${JSON.stringify(process.cwd())}\n`,{flag:'wx'});
+await fs.writeFile(path.join(m.runRoot,'empty.npmrc'),'');console.log(JSON.stringify({profile:dir,installedIntoDaily:false}));

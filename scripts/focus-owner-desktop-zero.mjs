@@ -1,0 +1,5 @@
+import {spawn} from 'node:child_process';import path from 'node:path';import {loadIsolation} from './lib/isolation.mjs';
+const m=loadIsolation(process.argv[2]);if(!/^owner-harness-zero-\d{8}-\d{2}$/.test(m.runId))throw Error('zero root required');
+const env={};for(const k of ['SystemRoot','WINDIR','PATH','PATHEXT','COMSPEC','TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA'])if(process.env[k])env[k]=process.env[k];Object.assign(env,{DSH_HOME:m.hostHome,MEDIA_ZERO_PLATFORM_ROOT:m.runRoot,MEDIA_ZERO_PLATFORM_ONLY:'1',MEDIA_ZERO_DESKTOP_ONLY:'1',DSH_DESKTOP_OPEN_DEVTOOLS:'0'});
+// Normal second launch reaches the release shell's single-instance focus handler.
+const c=spawn('E:/CodexData/build/videoline/m0-20261125/electron-engine/electron.exe',[path.join(m.runRoot,'desktop-shell'),'--user-data-dir='+m.userData],{cwd:m.runRoot,env,windowsHide:false,stdio:'ignore'});console.log(JSON.stringify({focusLaunchPid:c.pid,isolatedRoot:m.runRoot}));await new Promise(r=>c.once('exit',(code,signal)=>{console.log(JSON.stringify({code,signal}));r();}));

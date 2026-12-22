@@ -1,0 +1,71 @@
+import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import {createHash,randomBytes,randomUUID} from 'node:crypto';import {createRequire} from 'node:module';import {spawn,execFile} from 'node:child_process';import {promisify} from 'node:util';
+import {prepareIsolation,canonicalPath,within,DEFAULT_BUILD_ROOT} from './isolation.mjs';import {dumpFingerprint} from './dump-fingerprint.mjs';import {verifyPilotBrowser} from './verify-pilot-browser.mjs';import {provisionMember} from '../../src/postgres/identity.mjs';import {mediaActions} from '../../src/postgres/media-service.mjs';
+const exec=promisify(execFile),hash=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+export async function verifyPilotUpgrade({admin,connection,pgModule,root,check,report,previousPackage,newPackage}){
+ const oldArchive=canonicalPath(previousPackage),newArchive=canonicalPath(newPackage);for(const f of [oldArchive,newArchive])assert.ok(within(f,DEFAULT_BUILD_ROOT)&&f.endsWith('.tgz'));
+ assert.equal(hash(oldArchive),'e29af49611e047ba0d23c84da5e64c35e25531ff56145425ea2f1cc3132976dd');
+ const release=JSON.parse(fs.readFileSync(path.join(path.dirname(newArchive),'release.json'),'utf8'));assert.equal(release.version,'0.2.0-pilot.2');assert.equal(hash(newArchive),release.sha256);
+ const isolated=prepareIsolation({runId:`${path.basename(root)}-upgrade`,runtimeRoot:'E:/CodexData/build/videoline/m0-20261125/release-runtime',esbuildModule:'E:/DEEPSEEKHARNESS/node_modules/.pnpm/esbuild@0.28.1/node_modules/esbuild/lib/main.js'}),m=isolated.manifest;
+ const children=[],evidence={manifestFile:isolated.file,oldArchive,newArchive,oldSha256:hash(oldArchive),newSha256:hash(newArchive),hosts:[],browser:[],management:[],providerCalls:0,realMembers:false,productionDeployment:false};
+ const suffix=randomBytes(4).toString('hex'),databaseName=`pilot_upgrade_${suffix}`,businessRole=`upgrade_biz_${suffix}`,identityRole=`upgrade_auth_${suffix}`;
+ const password=randomBytes(32).toString('base64url'),businessPassword=randomBytes(32).toString('base64url'),identityPassword=randomBytes(32).toString('base64url'),otherPassword=randomBytes(32).toString('base64url');
+ const member={spaceId:'native-fixture',login:'operator',password},otherMember={spaceId:'native-fixture',login:'teammate',password:otherPassword};
+ const secretValues=[password,businessPassword,identityPassword,otherPassword,admin.options.password,connection.password];
+ const scrub=value=>secretValues.reduce((s,p)=>s.replaceAll(p,'[secret]'),String(value)).replace(/https?:\/\/\S+/g,'[redacted-url]').slice(-4000);
+ const write=(name,value)=>{const file=path.join(m.dataRoot,name);fs.writeFileSync(file,typeof value==='string'?value:JSON.stringify(value),{flag:'wx',mode:0o600});return file;};
+ const refs={dataRoot:m.dataRoot,databaseRef:write('business.json',{...connection,database:databaseName,user:businessRole,password:businessPassword}),identityDatabaseRef:write('identity.json',{...connection,database:databaseName,user:identityRole,password:identityPassword}),cursorKeyRef:write('cursor-key',randomBytes(32).toString('base64url'))};
+ const profile='pilot-upgrade',dir=path.join(m.hostHome,'profiles',profile);fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'pilot-upgrade-fixture',private:true,dependencies:{},dsh:{profile:{bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app']}}}),{flag:'wx'});fs.writeFileSync(path.join(dir,'pnpm-workspace.yaml'),'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n',{flag:'wx'});
+ fs.writeFileSync(path.join(dir,'cordis.patch.yml'),`- id: hmr\n  disabled: true\n- id: session-telemetry-otel\n  disabled: true\n- id: web-runtime\n  config:\n    openBrowser: false\n    printUrl: false\n    surfaceContext: true\n- id: videoline-media-ops\n  config:\n${Object.entries(refs).map(([k,v])=>`    ${k}: ${JSON.stringify(v.replaceAll('\\','/'))}`).join('\n')}\n- insert:\n    - id: pilot-upgrade-probe\n      name: ${JSON.stringify(new URL('../pilot-upgrade-probe.mjs',import.meta.url).href)}\n      config:\n        manifestFile: ${JSON.stringify(isolated.file.replaceAll('\\','/'))}\n        references: ${JSON.stringify(refs)}\n`,{flag:'wx'});
+ const npmrc=path.join(m.runRoot,'empty.npmrc');fs.writeFileSync(npmrc,'',{flag:'wx'});const env={};for(const k of ['SystemRoot','WINDIR','PATH','PATHEXT','COMSPEC','TEMP','TMP','NPM_CONFIG_CACHE'])if(process.env[k]!==undefined)env[k]=process.env[k];Object.assign(env,{DSH_HOME:m.hostHome,DSH_AGENTS_HOME:path.join(m.runRoot,'agents-home'),DSH_TELEMETRY_DISABLED:'1',MEDIA_ISOLATION_MANIFEST:isolated.file,MEDIA_ALLOWED_DB_PORT:String(connection.port),NPM_CONFIG_USERCONFIG:npmrc,NPM_CONFIG_GLOBALCONFIG:npmrc});
+ function launch(args){
+  const nonce=randomUUID(),pending=new Map();let tail='';const child=spawn(process.execPath,[path.resolve('scripts/isolated-cli-bootstrap.mjs'),...args],{cwd:m.runRoot,env:{...env,MEDIA_HOST_NONCE:nonce},windowsHide:true,stdio:['ignore','pipe','pipe','ipc']});
+  fs.writeFileSync(path.join(m.reportsRoot,`owned-process-${child.pid}.json`),JSON.stringify({pid:child.pid,parentPid:process.pid,runId:m.runId,args}),{flag:'wx'});
+  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>tail=(tail+b.toString()).slice(-16000));
+  child.on('message',value=>{if(value?.nonce!==nonce)return;const waiter=pending.get(value.id);if(!waiter)return;value.value?.failure?waiter.reject(new Error(scrub(value.value.detail+' '+tail))):waiter.resolve(value.value);});
+  const exited=new Promise(resolve=>{child.once('error',e=>{for(const w of pending.values())w.reject(e);resolve({code:-1});});child.once('exit',(code,signal)=>{fs.writeFileSync(path.join(m.reportsRoot,`owned-cli-${child.pid}.log`),scrub(tail),{flag:'wx'});for(const w of pending.values())w.reject(new Error(`owned upgrade host exited ${code}`));resolve({code,signal});});});
+  const wait=(id,type,payload={})=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(new Error(`owned upgrade timeout ${type}`));},60000);pending.set(id,{resolve:v=>{clearTimeout(timer);pending.delete(id);resolve(v);},reject:e=>{clearTimeout(timer);pending.delete(id);reject(e);}});if(type!=='ready')child.send({id,type,nonce,...payload});});
+  const host={child,exited,ready:()=>wait('ready','ready'),request:(type,payload)=>wait(randomUUID(),type,payload),tail:()=>scrub(tail)};children.push(host);return host;
+ }
+ async function stop(host){if(host.child.exitCode!==null||host.child.signalCode!==null)return;const final=await host.request('shutdown'),exit=await host.exited;assert.equal(exit.code,0);assert.equal(final.network.socketAttempts,0);assert.equal(final.network.fetchAttempts,0);evidence.hosts.push({pid:host.child.pid,cleanExit:true,network:final.network});}
+ const installed=()=>{const file=createRequire(path.join(dir,'package.json')).resolve('videoline-media-ops/package.json');return {dir:path.dirname(file),pkg:JSON.parse(fs.readFileSync(file,'utf8'))};};
+ async function install(archive,version){const p=launch(['plugin','--profile',profile,'add',archive,'--offline','--ignore-scripts','--config.auto-install-peers=false','--no-lockfile']);const exit=await Promise.race([p.exited,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(new Error('own offline install timeout')),60000);p.exited.finally(()=>clearTimeout(timer));})]);assert.equal(exit.code,0,p.tail());assert.equal(installed().pkg.version,version);}
+ async function boot(version,active=true){const host=launch(['--profile',profile,'--no-open','--host','127.0.0.1','--port','0']),ready=await host.ready();assert.equal(ready.version,version);assert.equal(ready.active,active);assert.equal(ready.toolsPresent,active);assert.equal(ready.humanToolsAbsent,true);if(active)assert.equal(ready.referencesMatch,true);return {host,ready};}
+ const playwrightModule='C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1130-1169-0_26.1130.1169.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright';
+ let nativeAdmin,baseline,projectId,operationId;
+ const stable=f=>{const t={...f.tables};delete t['media_core.member_sessions'];delete t['media_core.login_limits'];return t;};
+ const dump=async()=>dumpFingerprint((await exec('docker',['exec',report.container,'pg_dump','-U','postgres','-d',databaseName,'--no-owner','--no-privileges'],{windowsHide:true,timeout:30000,maxBuffer:32*1024*1024})).stdout);
+ async function intact(){assert.deepEqual(stable(await dump()),baseline);assert.equal((await nativeAdmin.query('SELECT count(*)::integer AS n FROM media_core.media_contacts WHERE handoff_id IS NOT NULL')).rows[0].n,1);}
+ async function noPools(){assert.equal((await admin.query('SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname=$1 AND usename=ANY($2::text[])',[databaseName,[businessRole,identityRole]])).rows[0].n,0);}
+ async function browser(stage,ready,existing=true,old=false){const result=await verifyPilotBrowser({playwrightModule,userData:m.userData,origin:ready.origin,authenticatedUrl:ready.authenticatedUrl,member,otherMember,screenshot:path.join(m.reportsRoot,`${stage}.png`),existingProjectId:existing?projectId:undefined,existingOperationId:old?undefined:operationId,skipOperationChecks:old});evidence.browser.push({stage,...result});projectId=result.projectId;operationId??=result.probeOperationId;}
+ try{
+  await check('old final TGZ installs through target CLI and initializes new isolated business database',async()=>{
+   await install(oldArchive,'0.2.0-pilot.1');await admin.query(`CREATE DATABASE "${databaseName}"`);
+   const setup={adminDatabaseRef:write('admin.json',{...connection,user:'postgres',password:admin.options.password,database:databaseName}),businessRole,identityRole,businessPasswordRef:write('business-password',businessPassword),identityPasswordRef:write('identity-password',identityPassword),memberPasswordRef:write('member-password',password),member:{spaceId:member.spaceId,subject:'operator',login:member.login,canCreateProjects:true,projectActions:mediaActions.filter(a=>a!=='project.create')}};
+   const setupFile=write('setup.json',setup);const initialized=await exec(process.execPath,[path.join(installed().dir,'lib/setup.js'),'--setup-ref',setupFile],{windowsHide:true,timeout:30000,maxBuffer:1024*1024});assert.equal(JSON.parse(initialized.stdout).initialized,true);
+   const {Pool}=createRequire(import.meta.url)(pgModule);nativeAdmin=new Pool({...connection,user:'postgres',password:admin.options.password,database:databaseName});await provisionMember(nativeAdmin,{...otherMember,subject:'teammate'});
+  });
+  await check('old archive native UI creates original project and one actual-contact attestation before upgrade',async()=>{
+   const {host,ready}=await boot('0.2.0-pilot.1');await browser('old-before-upgrade',ready,false,true);assert.ok(operationId);await stop(host);await noPools();baseline=stable(await dump());evidence.originalProjectId=projectId;evidence.originalOperationId=operationId;
+  });
+  await check('new exact TGZ installs as version2 and installed runtime/SQL match verified release hashes',async()=>{
+   await install(newArchive,'0.2.0-pilot.2');const pkg=installed();for(const [f,h] of Object.entries(release.files))assert.equal(hash(path.join(pkg.dir,f)),h);await intact();
+  });
+  await check('upgraded native UI reads original data and new lookup reads original version1 operation without migration',async()=>{
+   const {host,ready}=await boot('0.2.0-pilot.2');await browser('upgraded-original-data',ready);await intact();const disabled=await host.request('setEnabled',{enabled:false});assert.ok(['restart-required','applied'].includes(disabled.application),JSON.stringify(disabled));evidence.management.push({action:'disable-plugin-row',...disabled});await stop(host);await noPools();
+  });
+  await check('saved plugin-row disable takes effect after restart with no business tools and unchanged database',async()=>{
+   const {host}=await boot('0.2.0-pilot.2',false);await noPools();await intact();const enabled=await host.request('setEnabled',{enabled:true});assert.ok(['restart-required','applied'].includes(enabled.application),JSON.stringify(enabled));evidence.management.push({action:'enable-plugin-row',...enabled});await stop(host);
+  });
+  await check('reenabled version2 reloads original references, data and operation receipt',async()=>{
+   const {host,ready}=await boot('0.2.0-pilot.2');await browser('reenabled-original-data',ready);await intact();await stop(host);await noPools();
+  });
+  await check('reinstalling retained version1 archive rolls back code only, original data and contact remain readable',async()=>{
+   await install(oldArchive,'0.2.0-pilot.1');const {host,ready}=await boot('0.2.0-pilot.1');await browser('rollback-original-data',ready,true,true);await intact();await stop(host);await noPools();
+  });
+  await check('offline uninstall of stopped isolated profile retains external database and explicit references',async()=>{
+   const remover=launch(['plugin','--profile',profile,'remove','videoline-media-ops','--config.offline=true','--config.ignore-scripts=true','--config.auto-install-peers=false','--no-lockfile']);const exit=await Promise.race([remover.exited,new Promise((_,reject)=>{const t=setTimeout(()=>reject(new Error('own uninstall timeout')),60000);remover.exited.finally(()=>clearTimeout(t));})]);assert.equal(exit.code,0,remover.tail());const profilePackage=JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));assert.equal(profilePackage.dependencies?.['videoline-media-ops'],undefined);for(const ref of Object.values(refs))assert.ok(fs.existsSync(ref));await intact();await noPools();evidence.afterUninstall=await dump();
+  });
+  evidence.passed=true;report.pilotUpgrade=evidence;
+ }catch(e){evidence.passed=false;evidence.error=scrub(e.message);report.pilotUpgrade=evidence;throw new Error(evidence.error);}
+ finally{for(const host of children)if(host.child.exitCode===null&&host.child.signalCode===null){try{await stop(host);}catch{host.child.kill();await host.exited;evidence.forcedOwnedHostStop=true;}}await nativeAdmin?.end();fs.writeFileSync(path.join(m.reportsRoot,'upgrade.json'),JSON.stringify(evidence,null,2),{flag:'wx'});}
+}

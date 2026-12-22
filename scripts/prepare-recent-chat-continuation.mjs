@@ -1,0 +1,15 @@
+import fs from 'node:fs/promises';import path from 'node:path';
+import {loadIsolation,prepareIsolation} from './lib/isolation.mjs';
+const previousRoot='E:/CodexData/build/videoline/durable-chat-live-20261210-01',read=async p=>JSON.parse(await fs.readFile(p,'utf8'));
+const previous=loadIsolation(previousRoot+'/isolation.json'),runId=process.argv[2];
+const nativeWindowOptIn=process.argv[3]==='--native-verification-window';
+if(process.argv[3]!==undefined&&!nativeWindowOptIn||process.argv.length>4)throw Error('invalid_continuation_option');
+if(!/^durable-chat-live-20261210-(?:0[2-9]|10)$/.test(runId??''))throw Error('explicit_recent_continuation_required');
+const {manifest:m,file}=prepareIsolation({runId,runtimeRoot:previous.dependencies.runtimeRoot,esbuildModule:previous.dependencies.esbuildModule}),original=await read(previousRoot+'/chat-config.json'),oldWorker=await read(original.durableWorkerConfig),oldAdapter=await read(oldWorker.adapterConfig);
+if(!oldAdapter.recentFirst||original.durableGoalConnector!=='douyin-recent-first-live')throw Error('recent_binding_required');
+const root=path.join(m.runRoot,'worker');await fs.mkdir(root);
+const worker={...oldWorker,workerScript:path.join(root,'lib','goal-worker.mjs'),adapterModule:path.join(root,'lib','browser-adapter.mjs'),adapterConfig:path.join(root,'runtime-config.json'),logRoot:path.join(root,'logs')};
+await fs.writeFile(worker.adapterConfig,JSON.stringify({...oldAdapter,...(nativeWindowOptIn?{nativeVerificationWindow:true}:{}),manualBridgeRef:path.join(root,'manual-bridge.json')},null,2),{flag:'wx'});
+await fs.writeFile(path.join(m.runRoot,'worker-config.json'),JSON.stringify(worker,null,2),{flag:'wx'});
+await fs.writeFile(path.join(m.runRoot,'chat-config.json'),JSON.stringify({...original,durableWorkerConfig:path.join(m.runRoot,'worker-config.json')},null,2),{flag:'wx'});
+console.log(JSON.stringify({manifest:file,originalConfig:previousRoot+'/chat-config.json',pluginRoot:m.pluginRoot,existingGoalDatabase:original.durableGoalDatabase,collectorRootUnchanged:true,started:false,installed:false}));

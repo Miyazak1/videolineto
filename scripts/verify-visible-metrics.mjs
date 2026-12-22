@@ -1,0 +1,31 @@
+import fs from 'node:fs/promises';import path from 'node:path';import {createRequire} from 'node:module';import {createHash} from 'node:crypto';import {hash} from '../src/discovery/candidates.mjs';import {creatorComparisonPage} from './lib/creator-comparison-page.mjs';
+const [out,pw,url,workbench]=process.argv.slice(2),read=async f=>JSON.parse(await fs.readFile(f,'utf8')),report=await read(path.join(out,'report.json')),original=await read(report.evaluation.sourceFile),checks=[],syntheticChecks=[],errors=[];
+const check=(name,ok)=>{checks.push({name,ok:Boolean(ok)});if(!ok)throw Error(name);};
+check('原真实报告摘要不变',hash(original)===report.evaluation.sourceReportDigest);
+check('两作者可见指标数据达标但不代表人员批准',report.rows.length===2&&report.rows.every(r=>r.dataFitness.allRequiredMetricsSatisfied&&r.dataFitness.humanApproval===false&&r.statisticsByType.video.sampleCount>=20&&r.statisticsByType.video.sampleCount+r.statisticsByType.image.sampleCount===30&&r.statisticsByType.video.metrics.plays.validCount===0));
+check('内容不足仍保持独立门槛',report.rows.some(r=>r.dataFitness.state==='needs_content'&&!r.dataFitness.reviewReady));
+const digest=async f=>createHash('sha256').update(await fs.readFile(f)).digest('hex').toUpperCase(),before=await read('E:/CodexData/build/videoline/result-integration-20261204-live/before-files.json');let unchanged=true;for(const r of before)unchanged&&=await digest(r.path)===r.sha256.toUpperCase();check('原63历史文件保留',before.length===63&&unchanged);
+const indices=(await read('E:/CodexData/build/videoline/discovery-runner-20261204-01/acceptance/final-verification.json')).indices;let allIndices=true;for(const r of indices)allIndices&&=await digest(path.resolve('output/demo',r.name))===r.actual.toUpperCase();check('原5演示索引保留',indices.length===5&&allIndices);
+const {chromium}=createRequire(import.meta.url)(pw),browser=await chromium.launch({channel:'msedge',headless:true}),page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+try{await page.goto(url);await page.locator('#rows tr').first().waitFor();
+ check('无播放样本时隐藏可选播放列',await page.locator('#comparison th[data-optional-plays]:visible').count()===0);
+ check('分享列及真实样本量可见',await page.locator('#comparison').getByRole('columnheader',{name:'分享',exact:true}).isVisible()&&(await page.locator('#rows').innerText()).includes('有效 30 条'));
+ check('不再因播放缺失显示未达标',!(await page.locator('#rows').innerText()).includes('尚未达标'));
+ const target=report.rows.find(r=>r.name==='留学韩老师');await page.locator('.open[data-id="'+target.candidateId+'"]').click();
+ check('详情仅列四项互动卡片',await page.locator('#detail > .cards > .card').count()===4);
+ check('两种图表均不提供缺失播放指标',await page.locator('#chart-metric option[value="plays"]').count()===0&&await page.locator('#observation-metric option[value="plays"]').count()===0);
+ await page.selectOption('#chart-metric','shares');check('分享逐作品图有30个真实样本',await page.locator('#chart .bar').count()===30&&(await page.locator('#chart-count').innerText()).includes('有效 30 / 缺失 0'));
+ check('同作品观察比较保留',await page.locator('[data-observation-panel="likes"]').isVisible()&&(await page.locator('[data-observation-panel="likes"]').innerText()).includes('+174'));
+ await page.locator('#detail').screenshot({path:path.join(out,'detail.png')});await page.screenshot({path:path.join(out,'desktop.png'),fullPage:true});
+ await page.selectOption('#work-type','image');check('类型切换的空样本不补零',await page.locator('#chart .bar').count()===0&&await page.locator('#chart-metric option[value="plays"]').count()===0);await page.selectOption('#work-type','video');
+ await page.setViewportSize({width:390,height:844});check('手机无整页横向溢出',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.locator('.observation-history').screenshot({path:path.join(out,'mobile-observation.png')});
+ check('保留旧预览入口',(await page.getByRole('link',{name:'查看旧版结果'}).getAttribute('href')).startsWith('http://127.0.0.1:60260/'));
+ check('只读预览不能提交业务',(await page.request.post(url)).status()===405);
+ const oldId='run_cfea112b4d564a73a096f9120edca33b';await page.goto(workbench+'/runs/'+oldId+'/result/');const model=await page.locator('#snapshot').textContent();check('工作台历史按新口径只读展示',JSON.parse(model).rows.every(r=>r.dataFitness.metricPolicyVersion==='visible-metrics.1')&&await page.locator('#comparison th[data-optional-plays]:visible').count()===0);
+ const served=await(await page.request.get(workbench+'/runs/'+oldId+'/result/report.json')).json(),saved=await read('E:/CodexData/build/videoline/creator-goals-workbench-20261204-01/runs/'+oldId+'/result.json');check('历史原始报告与回执未覆写',hash(served)===hash(saved));check('历史错误回执仍拒绝',(await page.request.get(workbench+'/runs/run_8ebb5a78655c458b953402953b11f851/result/')).status()===409);
+ const state=await(await page.request.get(workbench+'/api/state')).json();check('工作台保留3历史且没有新采集',state.runs.length===3&&state.activeRunId===null&&!state.loginOpen);
+ // Separate synthetic verification: a verified zero is still displayable when a future source provides it.
+ const mock=structuredClone(report);for(const r of mock.rows){for(const stats of [r.statistics,r.statisticsByType.video]){stats.metrics.plays={...stats.metrics.likes};for(const w of stats.works)w.metrics.plays={...w.metrics.likes};}}const synthetic=await browser.newPage({viewport:{width:1440,height:1000}});synthetic.on('pageerror',e=>errors.push(e.message));await synthetic.setContent(creatorComparisonPage(mock));
+ const optionalVisible=await synthetic.locator('#comparison th[data-optional-plays]:visible').count()===1&&await synthetic.locator('#chart-metric option[value="plays"]').count()===1;syntheticChecks.push({name:'有可用播放数据时仍可展示可选项',ok:optionalVisible});if(!optionalVisible)throw Error('optional metric suppressed despite available synthetic data');
+ check('页面无脚本错误',errors.length===0);await fs.writeFile(path.join(out,'verification.json'),JSON.stringify({checks,syntheticChecks,errors,sourceKind:'saved_real_browser_report_with_new_metric_policy',newPlatformCalls:0,paidCalls:0,businessWrites:0},null,2));console.log(JSON.stringify({realArtifactChecks:checks.length,syntheticChecks:syntheticChecks.length}));
+}finally{await browser.close();}

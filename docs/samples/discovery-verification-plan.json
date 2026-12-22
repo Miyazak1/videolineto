@@ -1,0 +1,8 @@
+{
+  "platform": "douyin",
+  "keywords": ["本科申请", "校园生活", "选校经验"],
+  "searchPages": 1,
+  "creatorLimit": 5,
+  "workLimit": 2,
+  "maxCalls": 38
+}

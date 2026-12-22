@@ -1,0 +1,14 @@
+import fs from 'node:fs/promises';import path from 'node:path';
+const out=path.resolve(process.argv[2]??'');if(!/^E:\\CodexData\\build\\videoline\\default-desktop-env-[A-Za-z0-9-]+$/i.test(out))throw Error('isolated output required');
+const configRef='E:/CodexData/build/videoline/daily-sidebar-20261207-01/chat-config.json',patchRef='E:/CodexData/build/videoline/daily-sidebar-20261207-01/plugin/cordis.patch.yml';
+const oldBytes=await fs.readFile(configRef),old=JSON.parse(oldBytes),next=JSON.parse(await fs.readFile(path.join(out,'chat-config-stable.json'),'utf8'));
+for(const key of new Set([...Object.keys(old),...Object.keys(next)]))if(!['pwModule','ocrConfigRef'].includes(key)&&JSON.stringify(old[key])!==JSON.stringify(next[key]))throw Error('unexpected configuration change');
+if(next.pwModule!=='E:/DEEPSEEKHARNESS/node_modules/.pnpm/playwright@1.61.1/node_modules/playwright'||next.ocrConfigRef.replaceAll('\\','/')!==path.join(out,'runtime-config-stable.json').replaceAll('\\','/'))throw Error('unexpected dependency references');
+const ocr=JSON.parse(await fs.readFile(next.ocrConfigRef,'utf8'));if(ocr.pythonPath!=='E:/DSH/resources/runtime/primary-runtime/dependencies/python/python.exe'||ocr.packagesPath!=='E:/CodexData/build/videoline/local-ocr-runtime-20261205-01/packages')throw Error('unexpected OCR references');
+await fs.access(path.join(next.pwModule,'package.json'));await fs.access(ocr.pythonPath);await fs.access(ocr.packagesPath);
+const backup=path.join(out,'runtime-references-before');await fs.mkdir(backup,{recursive:false});await fs.writeFile(path.join(backup,'chat-config.json'),oldBytes,{flag:'wx'});await fs.copyFile(patchRef,path.join(backup,'cordis.patch.yml'));
+const patch='- insert:\n    - id: videoline-media-chat\n      name: videoline-media-chat\n      config:\n'+Object.entries(next).map(([k,v])=>'        '+k+': '+JSON.stringify(v)).join('\n')+'\n';
+await fs.writeFile(configRef+'.runtime-update',JSON.stringify(next,null,2));await fs.rename(configRef+'.runtime-update',configRef);
+await fs.writeFile(patchRef+'.runtime-update',patch);await fs.rename(patchRef+'.runtime-update',patchRef);
+const result={configurationOnly:true,pluginBinaryUnchanged:true,dataRoot:next.dataRoot,grantRef:next.grantRef,changedFields:['pwModule','ocrConfigRef'],backup,old: {pwModule:old.pwModule,ocrConfigRef:old.ocrConfigRef},next:{pwModule:next.pwModule,ocrConfigRef:next.ocrConfigRef}};
+await fs.writeFile(path.join(out,'runtime-reference-change.json'),JSON.stringify(result,null,2),{flag:'wx'});console.log(JSON.stringify(result));

@@ -1,0 +1,16 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {prepareIsolation,loadIsolation,parseOptions} from './lib/isolation.mjs';
+const o=parseOptions(process.argv.slice(2),['--previous-manifest','--run-id']),old=loadIsolation(o['--previous-manifest']);
+if(!old.runId.startsWith('durable-chat-live-')||!o['--run-id']?.startsWith('durable-chat-live-'))throw Error('isolated live roots only');
+const prior=JSON.parse(await fs.readFile(path.join(old.runRoot,'chat-config.json'),'utf8'));
+const worker=JSON.parse(await fs.readFile(prior.durableWorkerConfig,'utf8')),adapter=JSON.parse(await fs.readFile(worker.adapterConfig,'utf8'));
+const {manifest:m,file}=prepareIsolation({runId:o['--run-id'],runtimeRoot:old.dependencies.runtimeRoot,esbuildModule:old.dependencies.esbuildModule});
+const wr=path.join(m.runRoot,'worker');await fs.mkdir(wr);
+const config={...prior,dataRoot:m.dataRoot,grantRef:path.join(m.dataRoot,'chat-grants.json'),durableGoalDatabase:path.join(m.dataRoot,'durable-goals.sqlite'),durableWorkerConfig:path.join(m.runRoot,'worker-config.json'),durableGoalConnector:'douyin-budget-isolated',browserProfile:path.join(m.runRoot,'legacy-browser-unused')};
+const next={...worker,workerScript:path.join(wr,'lib','goal-worker.mjs'),adapterModule:path.join(wr,'lib','browser-adapter.mjs'),adapterConfig:path.join(wr,'runtime-config.json'),logRoot:path.join(wr,'logs')};
+await fs.writeFile(next.adapterConfig,JSON.stringify({...adapter,dataRoot:path.join(wr,'data'),manualBridgeRef:path.join(wr,'manual-bridge.json'),separateManualWaitBudget:true,discoveryBufferTarget:2},null,2),{flag:'wx'});
+await fs.writeFile(config.durableWorkerConfig,JSON.stringify(next,null,2),{flag:'wx'});await fs.writeFile(path.join(m.runRoot,'chat-config.json'),JSON.stringify(config,null,2),{flag:'wx'});
+const esbuild=createRequire(import.meta.url)(m.dependencies.esbuildModule);await esbuild.build({entryPoints:['scripts/chat-cli-probe.mjs'],outfile:path.join(m.runRoot,'chat-probe.mjs'),bundle:true,format:'esm',platform:'node',target:'node24',packages:'external'});
+console.log(JSON.stringify({manifest:file,configRef:path.join(m.runRoot,'chat-config.json'),plugin:m.pluginRoot,previousDataUntouched:true}));

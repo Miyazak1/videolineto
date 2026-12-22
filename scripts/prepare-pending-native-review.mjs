@@ -1,0 +1,10 @@
+import fs from 'node:fs/promises';import assert from 'node:assert/strict';import {hash} from '../src/discovery/candidates.mjs';
+const read=async p=>JSON.parse(await fs.readFile(p,'utf8')),write=async(p,v)=>fs.writeFile(p,JSON.stringify(v,null,2));
+const root='E:/CodexData/build/videoline/pending-evidence-20261209-02',next='E:/CodexData/build/videoline/durable-chat-live-20261209-26',old='E:/CodexData/build/videoline/durable-chat-live-20261208-25';
+const previous=await read('E:/CodexData/build/videoline/qualification-review-20261209-01/review-plan.json'),report=await read(root+'/saved-evidence-report.json'),attempt=await read(root+'/author-search-01/summary.json'),attemptPlan=await read(root+'/author-search-01/plan.json');
+const completed=new Set(attempt.results.filter(r=>r.captureState==='completed').map(r=>r.creatorId)),remaining=new Set(attemptPlan.targets.filter(t=>!completed.has(t.creatorId)).map(t=>t.creatorId));assert.equal(remaining.size,54);
+const plan={...previous,targets:previous.targets.filter(t=>remaining.has(t.creatorId)),parentReview:{sourceProjectionDigest:report.sourceProjectionDigest,sourceReportDigest:hash(report),reason:'user_requested_remaining_pending_evidence_followup',completedPreviousSearches:[...completed],priorFailureRef:root+'/author-search-01/summary.json'}};assert.equal(plan.targets.length,54);const ref=root+'/remaining-author-search-plan.json';await fs.writeFile(ref,JSON.stringify(plan,null,2),{flag:'wx'});
+const oldChat=await read(old+'/chat-config.json'),oldWorker=await read(oldChat.durableWorkerConfig),adapter=await read(oldWorker.adapterConfig),newWorker=await read(next+'/worker-config.json');
+adapter.manualBridgeRef=next+'/worker/manual-bridge.json';adapter.qualificationReview={planRef:ref,planDigest:hash(plan),root:next+'/qualification-review'};
+await write(newWorker.adapterConfig,adapter);await write(next+'/chat-config.json',{...oldChat,durableWorkerConfig:next+'/worker-config.json'});
+console.log(JSON.stringify({prepared:54,planRef:ref,planDigest:hash(plan),sourceRevision:plan.sourceRevision,originalTargetUnchanged:true,platformStarted:false,currentHostUnchanged:true}));

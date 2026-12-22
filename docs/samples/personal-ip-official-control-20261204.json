@@ -1,0 +1,11 @@
+{
+  "version": "personal-ip-search-plan.1",
+  "purpose": "独立机构官方号负向控制，不用于宣称匹配准确率，不与新账号便利样本合并计算精确率",
+  "selection": "search_order_frozen_before_results",
+  "need": {
+    "keywords": ["新东方 本科 留学"],
+    "rule": {"groups": [{"id":"study","terms":["留学"]},{"id":"undergraduate","terms":["本科"]}],"excludedTerms":[]},
+    "maxAuthors":4,"maxWorks":2,"maxMinutes":3,"maxNavigations":16,
+    "personalIpOnly":true,"targetedSupplement":false
+  }
+}

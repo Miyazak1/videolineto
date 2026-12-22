@@ -1,0 +1,12 @@
+import fs from 'node:fs/promises';import path from 'node:path';import {createRequire} from 'node:module';import {waitForEvidence} from '../src/discovery/evidence-readiness.mjs';
+const [out,pw]=process.argv.slice(2);if(!path.isAbsolute(out??''))throw Error('explicit output directory required');await fs.mkdir(out);
+const {chromium}=createRequire(import.meta.url)(pw),browser=await chromium.launch({channel:'msedge',headless:false}),context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();
+const safe=v=>{const u=new URL(v);return u.origin+u.pathname;},report={sourceKind:'real_anonymous_public_navigation',stages:[],credentialsEntered:false,authorizationAccepted:false,paidCalls:0};
+const snapshot=async(p,stage)=>{const state={stage,url:safe(p.url()),title:await p.title(),text:(await p.locator('body').innerText()).slice(0,12000),visibleInputs:await p.locator('input:visible').evaluateAll(xs=>xs.map(x=>({type:x.type,placeholder:x.placeholder}))),visibleFrames:await p.locator('iframe:visible').evaluateAll(xs=>xs.map(x=>{try{const u=new URL(x.src);return u.origin+u.pathname;}catch{return null;}}))};report.stages.push(state);await p.screenshot({path:path.join(out,stage+'.png')});return state;};
+try{
+ await page.goto('https://www.xingtu.cn/',{waitUntil:'domcontentloaded',timeout:25000});await page.getByText('客户',{exact:true}).filter({visible:true}).waitFor({timeout:20000});await snapshot(page,'home');
+ await page.getByText('客户',{exact:true}).filter({visible:true}).click();
+ report.readiness=await waitForEvidence({timeoutMs:20000,read:async()=>({url:safe(page.url()),text:(await page.locator('body').innerText().catch(()=>'')).slice(0,12000),inputs:await page.locator('input:visible').count()}),ready:s=>s.url!=='https://www.xingtu.cn/'||s.inputs>0||/扫码登录|短信登录|手机号登录|账号密码登录/.test(s.text),key:s=>s.url+'|'+s.inputs+'|'+s.text});
+ const state=await snapshot(page,'customer-entry-ready');report.access=state.visibleInputs.length>0||/扫码登录|短信登录|手机号登录|账号密码登录/.test(state.text)?'login_form_or_qr_surface_observed':state.url!=='https://www.xingtu.cn/'?'entry_navigation_observed_no_data_verified':'home_only_no_login_surface_verified';
+}catch(e){report.access='inspection_incomplete';report.error=e.name+': '+e.message.slice(0,200);}finally{await browser.close();await fs.writeFile(path.join(out,'inspection.json'),JSON.stringify(report,null,2));}
+console.log(JSON.stringify({access:report.access,stages:report.stages.map(s=>({stage:s.stage,url:s.url,inputs:s.visibleInputs.length})),paidCalls:0}));

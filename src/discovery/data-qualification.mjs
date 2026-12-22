@@ -1,0 +1,10 @@
+export const dataQualificationLabels={private_content_unavailable:'账号内容不可见，公开资料仍保留',ready_for_review:'基础、内容和互动可复核',needs_content:'互动样本足够，内容证据待补',needs_operator:'互动样本足够，账号主体待核查',replace_candidate:'近期公开样本不足，继续寻找候选',loading_pending:'页面尚未加载完成，需继续取证',institution_excluded:'机构定位排除'};
+export function qualifyCreatorData(row,{target=20}={}){
+ const types=row.statisticsByType??{video:row.statistics},stats=types.video;
+ const followerValue=row.basicData?.followers?.value,followers=row.basicData?.identityBound&&['exact_page_match','rounded_page_compatible','ocr_exact_page_display'].includes(row.basicData.followers?.status)&&typeof followerValue==='string'&&/^(0|[1-9][0-9]*)$/.test(followerValue)&&BigInt(followerValue)<=9223372036854775807n;
+ const loading=row.basicData?.followers?.status==='loading_timeout'||String(row.collectionGoals?.recent?.stopReason).includes('loading_timeout');
+ const enough=Boolean(stats&&stats.sampleCount>=target&&['likes','comments','favorites','shares'].every(k=>stats.metrics[k]?.validCount===stats.sampleCount));
+ let state;if(row.ownership.state==='institution_official')state='institution_excluded';else if(row.collectionGoals?.recent?.stopReason==='private_account_content_unavailable')state='private_content_unavailable';else if(loading)state='loading_pending';else if(!enough)state='replace_candidate';else if(!followers||row.ownership.state==='needs_review')state='needs_operator';else if(row.content.state!=='recommendable'||row.content.blockingGaps.length)state='needs_content';else state='ready_for_review';
+ return{state,label:dataQualificationLabels[state],metricPolicyVersion:'visible-metrics.1',requiredMetrics:['followers','likes','comments','favorites','shares'],optionalMetrics:['plays'],targetVideos:target,observedVideos:stats?.sampleCount??0,followersPageCompatible:Boolean(followers),interactionSampleSufficient:enough,playsSatisfied:(stats?.metrics?.plays?.validCount??0)>=target,
+  humanApproval:false,commercialFitVerified:false,reviewReady:state==='ready_for_review',allRequiredMetricsSatisfied:Boolean(followers)&&enough};
+}

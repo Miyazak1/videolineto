@@ -1,0 +1,12 @@
+import fs from 'node:fs/promises';import path from 'node:path';
+import{runDouyinSearchTrial}from'./lib/douyin-search-trial.mjs';import{hash}from'../src/discovery/candidates.mjs';
+const[planFile,out,playwrightModule,profile,cohortFile,previousFile]=process.argv.slice(2);
+if(![out,playwrightModule,profile].every(p=>path.isAbsolute(p??'')))throw Error('absolute output/module/authorized profile required');
+const plan=JSON.parse(await fs.readFile(planFile,'utf8')),cohort=JSON.parse(await fs.readFile(cohortFile,'utf8')),previous=JSON.parse(await fs.readFile(previousFile,'utf8'));
+if(plan.version!=='personal-ip-search-plan.1'||cohort.version!=='douyin-coverage-cohort.1'||previous.version!=='douyin-search-trial.1')throw Error('source contract mismatch');
+await fs.mkdir(out);const sourceFiles=['src/discovery/account-type.mjs','src/discovery/search-run.mjs','scripts/lib/douyin-search-trial.mjs'];const sourceDigests=Object.fromEntries(await Promise.all(sourceFiles.map(async name=>[name,hash(await fs.readFile(name,'utf8'))])));await fs.writeFile(path.join(out,'frozen-plan.json'),JSON.stringify({plan,digest:hash(plan),sourceDigests,frozenAt:new Date().toISOString()},null,2));
+const excludeCreatorIds=[...new Set([...cohort.samples.map(r=>r.creatorId),...previous.result.authors.map(a=>a.creatorId)].filter(Boolean))];
+const save=async r=>{const raw=JSON.stringify(r,null,2);await fs.writeFile(path.join(out,'latest.json.tmp'),raw);await fs.rename(path.join(out,'latest.json.tmp'),path.join(out,'latest.json'));};
+const run=await runDouyinSearchTrial({need:plan.need,runId:'personal_ip_'+hash({out,plan}).slice(0,24),profile,playwrightModule,excludeCreatorIds,save,capture:(page,name)=>page.screenshot({path:path.join(out,name+'.png')}),onEvent:e=>console.log(JSON.stringify(e))});
+await fs.writeFile(path.join(out,run.scope.runId+'.json'),JSON.stringify(run,null,2));
+console.log(JSON.stringify({state:run.state,stopReason:run.stopReason,navigations:run.navigations,accounts:run.result.authors.length,works:run.observations.length,types:run.result.authors.reduce((m,a)=>(m[a.accountType.state]=(m[a.accountType.state]??0)+1,m),{})}));

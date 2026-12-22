@@ -1,0 +1,10 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {hash} from '../src/discovery/candidates.mjs';
+import {collectCreatorGoals} from './lib/collect-creator-goals.mjs';
+const [sourcePath,out,pw,profile,names]=process.argv.slice(2);
+if(![sourcePath,out,pw,profile].every(p=>path.isAbsolute(p??'')))throw Error('explicit absolute source, independent output, module and authorized profile required');
+const state=await(await fetch('http://127.0.0.1:56001/api/state')).json();if(state.activeRunId||state.loginOpen)throw Error('existing workbench is busy; preserve it');
+const source=JSON.parse(await fs.readFile(sourcePath,'utf8')),requested=names.split(','),targets=requested.map(name=>{const a=source.result.authors.find(a=>a.name===name);if(!a)throw Error('target not in explicit source');return{creatorId:a.creatorId,name:a.name};});
+await fs.mkdir(out);await fs.writeFile(path.join(out,'plan.json'),JSON.stringify({sourcePath,sourceDigest:hash(source),targets,sourceKind:'live_browser_with_cached_discovery_seeds',businessWrites:0,paidCalls:0},null,2));
+const report=await collectCreatorGoals({targets,out,pw,profile,onProgress:e=>console.log(JSON.stringify(e))});console.log(JSON.stringify({state:report.state,stopReason:report.stopReason,rows:report.rows.length,navigations:report.navigations}));

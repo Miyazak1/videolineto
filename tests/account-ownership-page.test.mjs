@@ -1,0 +1,5 @@
+import test from'node:test';import assert from'node:assert/strict';import{ownershipPage}from'../scripts/lib/account-ownership-page.mjs';
+test('ownership report escapes public biography and signal text without executable snapshot data',()=>{
+ const attack='</script><img src=x onerror=alert(1)>',r={targetCount:22,attemptedCount:1,state:'stopped',asOf:'2026-12-04T00:00:00Z',policyVersion:'test',counts:{needs_review:1},rows:[{creatorId:'id',name:attack,profileUrl:'https://www.douyin.com/user/id',before:{accountType:'unknown',content:'needs_evidence'},profile:{bioBound:true,bio:attack,observedAt:'2026-12-04T00:00:00Z'},ownership:{state:'needs_review',reason:'insufficient_account_positioning',gaps:[],signals:[{kind:'personal_biography',text:attack,sourceUrl:'https://www.douyin.com/user/id'}]},evidenceChange:{liveCardWorks:0,priorVerifiedWorks:0,changedTitleWorkIds:[]},issues:[],works:[]}]};
+ const html=ownershipPage(r),scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.equal(scripts.length,1);assert.doesNotThrow(()=>new Function(scripts[0][1]));assert.ok(!html.includes('<img src=x'));assert.ok(html.includes('&lt;img src=x'));
+});

@@ -1,0 +1,10 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';import {spawnSync} from 'node:child_process';
+const source=fileURLToPath(new URL('../docs/assessment/data/public-match-20261203.json',import.meta.url)),evaluate=fileURLToPath(new URL('../scripts/evaluate-public-match.mjs',import.meta.url)),triage=fileURLToPath(new URL('../scripts/triage-public-match.mjs',import.meta.url));
+test('public sample triage is deterministic, never promotes curated excerpts, and binds exact original input',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'public-triage-')),evalOut=path.join(root,'evaluation');let run=spawnSync(process.execPath,[evaluate,'--observations',source,'--out-dir',evalOut],{encoding:'utf8'});assert.equal(run.status,0,run.stderr);const report=path.join(evalOut,'evaluation.json');
+ const call=out=>spawnSync(process.execPath,[triage,'--evaluation',report,'--observations',source,'--out-dir',out],{encoding:'utf8'});
+ const a=path.join(root,'first'),b=path.join(root,'second');run=call(a);assert.equal(run.status,0,run.stderr);assert.equal(call(b).status,0);assert.equal(await fs.readFile(path.join(a,'triage.json'),'utf8'),await fs.readFile(path.join(b,'triage.json'),'utf8'));
+ const r=JSON.parse(await fs.readFile(path.join(a,'triage.json'),'utf8'));const rows=r.queries.flatMap(q=>q.triage.results);assert.equal(rows.length,33);assert.equal(rows.filter(c=>c.state==='recommendable').length,0);assert.equal(rows.filter(c=>c.state==='needs_evidence').length,7);assert.equal(rows.filter(c=>c.state==='potentially_relevant').length,3);assert.equal(r.network.fetchAttempts,0);assert.equal(r.network.socketAttempts,0);assert.ok(rows.every(c=>c.plan.executionAllowed===false));
+ assert.notEqual(call(a).status,0);
+ const bad=JSON.parse(await fs.readFile(report,'utf8'));bad.queries[0].input.hits[0].creatorId='forged';await fs.writeFile(report,JSON.stringify(bad));const rejected=path.join(root,'rejected');assert.notEqual(call(rejected).status,0);await assert.rejects(fs.stat(rejected));
+});

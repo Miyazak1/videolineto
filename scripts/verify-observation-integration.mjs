@@ -1,0 +1,18 @@
+import fs from 'node:fs/promises';import path from 'node:path';import {createHash} from 'node:crypto';import {attachPriorBrowserObservations} from './lib/prior-browser-observations.mjs';
+const [out,runtime]=process.argv.slice(2);if(![out,runtime].every(p=>path.isAbsolute(p??'')))throw Error('explicit roots required');
+const read=async f=>JSON.parse(await fs.readFile(f,'utf8')),digest=async f=>createHash('sha256').update(await fs.readFile(f)).digest('hex').toUpperCase(),checks=[],check=(name,ok)=>{checks.push({name,ok:Boolean(ok)});if(!ok)throw Error(name);};
+const baseline=await read('E:/CodexData/build/videoline/result-integration-20261204-live/before-files.json'),changed=[];
+for(const f of baseline)if(await digest(f.path)!==f.sha256.toUpperCase())changed.push(f.path);check('63 existing history artifacts unchanged',baseline.length===63&&changed.length===0);
+const indices=(await read('E:/CodexData/build/videoline/discovery-runner-20261204-01/acceptance/final-verification.json')).indices;
+for(const i of indices)check('old demo index unchanged: '+i.name,await digest(path.resolve('output/demo',i.name))===i.actual.toUpperCase());
+const saved=await read(path.join(out,'report.json')),report=structuredClone(saved),capture=await read(path.join(out,'fresh/capture.json'));
+for(const r of report.rows)delete r.observedChanges;delete report.observationComparison;
+const originalRun=report.scope.runId;report.scope.runId='run_'+('e'.repeat(32));
+const comparison=await attachPriorBrowserObservations({report,capture,dir:path.join(runtime,'runs',report.scope.runId)});
+check('two real captures attach to validated prior same-project batches',comparison.rows.length===2&&comparison.rows.every(r=>r.matchedWorks===20&&r.beforeRunId!==originalRun));
+check('historical invalid receipt remains rejected, not repaired',comparison.skipped.some(s=>s.reason==='scope_or_receipt_invalid'));
+check('future integration keeps unknown plays and never computes daily growth',comparison.rows.every(r=>r.summaries.plays.delta===null&&r.dailyGrowth===null));
+const {url}=await read(path.join(runtime,'server.json')),state=await(await fetch(url+'/api/state')).json();check('restored workbench idle with all three prior records',state.activeRunId===null&&state.runs.length===3&&!state.loginOpen);
+const corrupt=await fetch(url+'/runs/run_8ebb5a78655c458b953402953b11f851/result/');check('invalid first run is still HTTP 409',corrupt.status===409);
+check('valid historical result remains readable',(await fetch(url+'/runs/run_cfea112b4d564a73a096f9120edca33b/result/')).status===200);
+await fs.writeFile(path.join(out,'integration-verification.json'),JSON.stringify({checks,comparison,changed,workbenchUrl:url,paidCalls:0,businessWrites:0,realNewSearchPerformed:false,currentData:'saved_real_browser_capture',integrationMode:'read_only_reconstruction_not_saved_into_history'},null,2));console.log(JSON.stringify({passed:checks.length,compared:comparison.rows.map(r=>({name:r.name,matched:r.matchedWorks,likeDelta:r.summaries.likes.delta})),history:state.runs.length}));

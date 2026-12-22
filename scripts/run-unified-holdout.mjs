@@ -1,0 +1,10 @@
+import fs from'node:fs/promises';import path from'node:path';import{hash}from'../src/discovery/candidates.mjs';import{runDouyinSearchTrial}from'./lib/douyin-search-trial.mjs';
+const[planFile,out,pw,profile]=process.argv.slice(2),plan=JSON.parse(await fs.readFile(planFile,'utf8'));if(plan.version!=='unified-candidates-stage-plan.1'||!path.isAbsolute(out??''))throw Error('frozen stage plan and new absolute output required');await fs.mkdir(out);
+const files=['src/discovery/account-ownership.mjs','src/discovery/unified-candidates.mjs','src/discovery/triage.mjs','scripts/lib/douyin-search-trial.mjs'];const sourceDigests=Object.fromEntries(await Promise.all(files.map(async p=>[p,hash(await fs.readFile(p,'utf8'))])));
+await fs.writeFile(path.join(out,'frozen-validation.json'),JSON.stringify({planDigest:hash(plan),need:plan.holdout,excludedCreatorIds:plan.knownCreatorIds,sourceDigests,frozenAt:new Date().toISOString(),accuracyLabels:'not_available'},null,2));
+const save=async r=>{await fs.writeFile(path.join(out,'latest.json.tmp'),JSON.stringify(r,null,2));await fs.rename(path.join(out,'latest.json.tmp'),path.join(out,'latest.json'));};
+const run=await runDouyinSearchTrial({need:plan.holdout,runId:'holdout_'+hash(out).slice(0,20),profile,playwrightModule:pw,excludeCreatorIds:plan.knownCreatorIds,save,capture:(p,name)=>p.screenshot({path:path.join(out,name+'.png')}),onEvent:e=>console.log(JSON.stringify(e))});
+await fs.writeFile(path.join(out,'source.json'),JSON.stringify(run,null,2));
+const ids=run.result.authors.map(a=>a.creatorId);if(ids.some(id=>plan.knownCreatorIds.includes(id)))throw Error('known author leaked into holdout');
+await fs.writeFile(path.join(out,'ownership-plan.json'),JSON.stringify({version:'ownership-subset-plan.1',sourceRunDigest:hash(run),targetCreatorIds:ids,frozenAt:new Date().toISOString()},null,2));
+console.log(JSON.stringify({state:run.state,stopReason:run.stopReason,authors:ids.length,works:run.observations.length,navigations:run.navigations,disjoint:true}));

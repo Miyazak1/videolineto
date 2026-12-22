@@ -1,0 +1,5 @@
+- insert:
+    - id: videoline-media-ops
+      name: videoline-media-ops
+      config:
+        dataRoot: E:/videoline/.runtime/media-ops

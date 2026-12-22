@@ -1,0 +1,11 @@
+{
+  "version": "probe-authorization.1",
+  "enabled": false,
+  "authorizationId": "replace-with-user-approved-unique-id",
+  "planDigest": "replace-with-reviewed-offline-preview-digest",
+  "credentialRef": "replace-with-user-provided-absolute-reference",
+  "stateDir": "replace-with-fixed-isolated-absolute-journal-directory",
+  "maxCalls": 0,
+  "maxMicrousd": null,
+  "expiresAt": null
+}

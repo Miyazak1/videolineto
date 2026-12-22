@@ -1,0 +1,11 @@
+import fs from 'node:fs/promises';import path from 'node:path';import{pathToFileURL}from'node:url';
+import{readDeepSeekEnv}from'./lib/deepseek-env.mjs';
+const out=path.resolve(process.argv[2]??'');if(!/^E:\\CodexData\\build\\videoline\\default-desktop-env-[A-Za-z0-9-]+$/i.test(out))throw Error('isolated output required');
+delete process.env.DEEPSEEK_API_KEY;
+const {loadLayeredEnv}=await import(pathToFileURL('E:/CodexData/build/videoline/m0-20261125/release-runtime/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js'));
+const profile='C:/Users/pc/.dsh/profiles/desktop',source='E:/videoline/.env';
+const environment=loadLayeredEnv('dsh',profile),resolved=environment.get('DEEPSEEK_API_KEY');
+const valid=resolved?.source==='project-env'&&path.resolve(resolved.path).toLowerCase()===path.resolve(profile,'.env').toLowerCase()&&resolved.value===await readDeepSeekEnv(source)&&(await fs.realpath(resolved.path)).toLowerCase()===(await fs.realpath(source)).toLowerCase();
+if(!valid)throw Error('native environment reference verification failed');
+const result={configured:true,source:resolved.source,reference:resolved.path,canonicalSource:source,matchesExplicitSource:true,parentKeyInjected:false,secretCopied:false,providerCalls:0};
+await fs.writeFile(path.join(out,'env-source.json'),JSON.stringify(result,null,2),{flag:'wx'});console.log(JSON.stringify(result));

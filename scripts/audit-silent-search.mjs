@@ -1,0 +1,34 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+
+const [searchRoot,knownRoot]=process.argv.slice(2);if(![searchRoot,knownRoot].every(v=>path.isAbsolute(v??'')&&path.resolve(v).toLowerCase().startsWith('e:\\codexdata\\build\\videoline\\silent-search-')))throw Error('explicit silent-search roots required');
+const read=async f=>JSON.parse(await fs.readFile(f,'utf8')),sha=b=>createHash('sha256').update(b).digest('hex'),checks=[];
+const check=(name,passed,evidence)=>{checks.push({name,passed:Boolean(passed),evidence});};
+const search=await read(path.join(searchRoot,'acceptance.json')),known=await read(path.join(knownRoot,'comparison.json')),capture=await read(path.join(knownRoot,'goals/capture.json')),priorBytes=await fs.readFile(known.oldCaptureRef),prior=JSON.parse(priorBytes),searchDir=path.join(searchRoot,'runs',search.runId),searchStatus=await read(path.join(searchDir,'status.json')),searchReport=await read(path.join(searchDir,'result.json'));
+check('earlier_result_and_capture_unchanged',sha(await fs.readFile(search.baselineRef))===search.baselineSha256&&sha(priorBytes)===known.oldCaptureSha256,{baselineRef:search.baselineRef,oldCaptureRef:known.oldCaptureRef});
+check('real_fresh_search_completed_after_same_page_human_takeover',searchStatus.state==='completed'&&searchReport.rows.length===3&&search.manualTakeovers.length===1&&search.manualTakeovers[0].state==='human_returned_control'&&search.manualTakeovers[0].sameHeadlessPage&&search.session.launchCount===1,{runId:search.runId,candidateCount:searchReport.rows.length,manual:search.manualTakeovers});
+check('known_reobservation_completed_without_further_manual_gate',capture.state==='completed'&&capture.rows.length===3&&known.manual.length===0,{sourceKind:known.sourceKind,manualCount:known.manual.length});
+let total=0,statsChecks=0;const rows=[];
+const rationalEquals=(r,n,d)=>r&&BigInt(r.numerator)*BigInt(d)===BigInt(n)*BigInt(r.denominator);
+for(const row of capture.rows){
+ const works=row.recent.works,old=prior.rows.find(r=>r.creatorId===row.creatorId),ids=new Set(works.map(w=>w.workId)),oldIds=new Set(old.recent.works.map(w=>w.workId)),coverage=Object.fromEntries(['likes','comments','favorites','shares'].map(k=>[k,works.filter(w=>w.metrics[k]?.status==='available'&&/^\d+$/.test(w.metrics[k].value)).length]));total+=works.length;
+ check('bounded_real_sample_'+row.name,row.basic.identityBound&&row.basic.followers.value!==null&&works.length===40&&ids.size===40&&Object.values(coverage).every(v=>v===40),{count:works.length,coverage,followerStatus:row.basic.followers.status});
+ check('prior_work_ids_retained_'+row.name,works.length===oldIds.size&&works.every(w=>oldIds.has(w.workId)),{overlap:works.filter(w=>oldIds.has(w.workId)).length,previous:oldIds.size,sameObservationTime:false});
+ check('contiguous_pagination_'+row.name,row.recent.pagination.contiguousPages>=2&&!row.recent.pagination.cycle&&row.responseReads.some(r=>r.kind==='post'&&r.requestCursor!=='0'&&r.state==='processed'),row.recent.pagination);
+ for(const type of ['video','image']){const group=works.filter(w=>w.workType===type),stats=row.performance.byType[type];
+  for(const metric of ['likes','comments','favorites','shares']){const numbers=group.filter(w=>w.metrics[metric]?.status==='available').map(w=>BigInt(w.metrics[metric].value)).sort((a,b)=>a<b?-1:a>b?1:0),s=stats.metrics[metric],sum=numbers.reduce((a,b)=>a+b,0n),mid=Math.floor(numbers.length/2),medianNumerator=numbers.length%2?numbers[mid]:numbers[mid-1]+numbers[mid],medianDenominator=numbers.length%2?1:2;
+   check('independent_stat_'+row.name+'_'+type+'_'+metric,s.validCount===numbers.length&&s.missingCount===group.length-numbers.length&&(numbers.length?s.sum===String(sum)&&s.max===String(numbers.at(-1))&&rationalEquals(s.mean,sum,numbers.length)&&rationalEquals(s.median,medianNumerator,medianDenominator):s.sum===null&&s.mean===null&&s.median===null),{valid:numbers.length,sum:numbers.length?String(sum):null});statsChecks++;
+  }
+ }
+ check('invisible_plays_remain_unknown_'+row.name,works.every(w=>w.metrics.plays?.status!=='available'&&w.metrics.plays?.value===null),{count:works.length});
+ rows.push({name:row.name,recent:works.length,coverage,pages:row.recent.pagination.contiguousPages,naturalVisualRecords:(row.visualMetrics??[]).length});
+}
+const probe=known.controlledOcr,comparisons=probe.comparisons??[];check('controlled_ocr_is_separate_and_matches_four_real_metrics',probe.sourceKind==='real_screenshot_with_deliberately_masked_input_not_natural_missing'&&probe.rawCaptureUnmodified&&comparisons.length===4&&comparisons.every(c=>c.accepted&&c.exactMatch),comparisons);
+for(const result of probe.results??[]){const evidence=result.evidence;check('ocr_image_digest_'+result.metric,evidence&&sha(await fs.readFile(evidence.imageFile))===evidence.imageDigest,{imageFile:evidence?.imageFile,workId:evidence?.workId});}
+const window=await read(path.join(knownRoot,'window-audit.json'));check('running_headless_process_has_no_main_window_snapshot',window.Processes.length===1&&window.Processes[0].Headless&&window.Processes[0].MainWindowHandle===0,window);
+check('owned_sessions_closed_without_restarts',search.session.closed&&known.session.closed&&search.session.headless&&known.session.headless&&known.session.id===capture.browserSession.id&&known.session.launchCount===1&&known.session.automaticRestarts===0&&known.session.extraPageCount===0,{search:search.session.id,known:known.session.id,closed:true});
+check('no_paid_calls_or_business_writes',[search,known,capture,searchReport].every(x=>x.paidCalls===0&&x.businessWrites===0),{paidCalls:0,businessWrites:0});
+const tests=await fs.readFile(path.join(knownRoot,'tests-final.txt'),'utf8');check('latest_local_regression_passed',tests.includes('pass 376')&&tests.includes('fail 0'),{file:path.join(knownRoot,'tests-final.txt')});
+const audit={version:'silent-search-final-audit.1',createdAt:new Date().toISOString(),scope:'isolated_minimum_real_acceptance_not_daily_default_or_endurance',passed:checks.every(c=>c.passed),checks,totalWorks:total,independentStatisticChecks:statsChecks,rows,limitations:['one fresh search after human challenge, one known-account reobservation; not long-duration reliability','OCR was deliberately triggered on real screenshots, not natural missing-field recovery','window evidence is a process snapshot, not continuous foreground tracking','no deployed Harness results sidebar or automatic takeover UI','daily installed plugin and default remain unchanged']};
+await fs.writeFile(path.join(knownRoot,'final-audit.json'),JSON.stringify(audit,null,2),{flag:'wx'});console.log(JSON.stringify({passed:audit.passed,checks:checks.length,failed:checks.filter(c=>!c.passed).map(c=>c.name),totalWorks:total,rows}));if(!audit.passed)process.exitCode=1;

@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readDouyinDetailInfo} from '../scripts/lib/read-douyin-detail-info.mjs';
+const fakePage=()=>({locator:()=>({first(){return this;},count:async()=>1,evaluate:async fn=>fn({innerText:'看世界\n93\n2\n4\n3\n举报',querySelectorAll:()=>[{cloneNode:()=>({querySelectorAll:()=>[],textContent:'看世界🌍'})}]})})});
+test('semantic title restoration keeps actual newlines and restores only a DOM-bound title',async()=>{const r=await readDouyinDetailInfo(fakePage(),'看世界🌍');assert.equal(r.text,'看世界🌍\n93\n2\n4\n3\n举报');assert.equal(r.semanticTitleBound,true);assert.equal(r.rawText,'看世界\n93\n2\n4\n3\n举报');});
+test('unbound response title cannot be copied into evidence',async()=>{const r=await readDouyinDetailInfo(fakePage(),'其他标题');assert.equal(r.semanticTitleBound,false);assert.equal(r.text,r.rawText);});

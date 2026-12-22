@@ -1,0 +1,7 @@
+{
+  "groups": [{ "id": "study_abroad", "terms": ["留学", "留学生", "英国本科", "美国本科"] }],
+  "excludedTerms": [],
+  "initialTitleLimit": 10,
+  "maxTitleLimit": 30,
+  "minimumSupportingWorks": 2
+}

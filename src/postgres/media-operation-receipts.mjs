@@ -1,0 +1,10 @@
+// Explicit metadata allowlist: never return stored actor, input digest or arbitrary result fields.
+const fields={createProject:['projectId','version','productVersion'],updateProduct:['productVersion','version'],confirmProduct:['productVersion','version'],importCandidates:['inserted','updated','unchanged','evidenceAdded'],submitAnalysis:['analysisId','version'],decideCandidate:['candidateId','status','version'],saveConfiguration:['configVersion'],saveAccount:['accountId','version'],saveDocument:['documentId','version'],requestReview:['reviewId','approvalScope'],approveReview:['reviewId','approvalScope','sendAuthorized'],prepareHandoff:['handoffId','version','state','automaticSend'],startHandoff:['handoffId','version','state'],markHandoffUnknown:['handoffId','version','state'],abandonHandoff:['handoffId','version','state'],recordContact:['contactId','conforming','version','state'],recordReply:['contactId','version','inFlightPreserved']};
+export const draftReceiptCommands=new Set(['saveDocument','requestReview','approveReview','prepareHandoff','startHandoff','markHandoffUnknown','abandonHandoff','recordContact','recordReply']);
+export function receiptMetadata(command,result){
+ if(command==='transferDiscoveryCandidates')return receiptMetadata('importCandidates',result);
+ const id=v=>typeof v==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v),metadata={};
+ for(const key of fields[command]??[]){const v=result[key];if(key.endsWith('Id')?id(v):['state','status'].includes(key)?['pending','confirmed','excluded','prepared','in_progress','unknown','executed','abandoned'].includes(v):key==='approvalScope'?v==='document-preparation-only':['sendAuthorized','automaticSend','conforming','inFlightPreserved'].includes(key)?typeof v==='boolean':Number.isSafeInteger(v)&&v>=0)metadata[key]=v;}
+ if(command==='importCandidates')metadata.candidates=(Array.isArray(result.candidates)?result.candidates:[]).slice(0,100).filter(c=>c&&id(c.candidateId)).map(c=>({candidateId:c.candidateId}));
+ return metadata;
+}

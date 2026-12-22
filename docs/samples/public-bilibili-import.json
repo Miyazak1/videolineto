@@ -1,0 +1,21 @@
+{
+  "source": "人工整理的 B站公开页面元数据；2026-11-25 通过网页读取工具取得的缓存页面，工具标注约两个月前抓取，非实时平台接口；仅验证资料导入，未验证粉丝画像、合作权益或消息权限。来源：https://www.bilibili.com/list/345863189?bvid=BV1SeRxB4EZH&oid=116527714014686",
+  "rows": [
+    {
+      "platform": "bilibili",
+      "stableId": "345863189",
+      "name": "甜段式",
+      "profileUrl": "https://space.bilibili.com/345863189/",
+      "works": [
+        {
+          "externalId": "BV1SeRxB4EZH",
+          "title": "独居文具博主的收纳介绍🎧【26min详细版】",
+          "url": "https://www.bilibili.com/list/345863189?bvid=BV1SeRxB4EZH&oid=116527714014686",
+          "observedAt": "2026-11-25T11:22:15Z",
+          "excerpt": "公开页面标签涉及文具、桌面与收纳。未取得视频字幕或正文验证；观察时间为缓存资料取得时间，平台指标时效未知。",
+          "views": null
+        }
+      ]
+    }
+  ]
+}

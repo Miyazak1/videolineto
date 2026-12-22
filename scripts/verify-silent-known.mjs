@@ -1,0 +1,34 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {CreatorBrowserSession} from './lib/creator-browser-session.mjs';
+import {collectCreatorGoals} from './lib/collect-creator-goals.mjs';
+import {readDetailMetricScreenshots} from './lib/local-metric-ocr.mjs';
+import {inspectDouyinAccess} from './lib/read-douyin-access.mjs';
+import {openSilentManualTakeover} from './lib/silent-manual-takeover.mjs';
+import {goalPolicy} from '../src/discovery/collection-goals.mjs';
+
+const [root,configRef,baselineRef]=process.argv.slice(2);if(![root,configRef,baselineRef].every(v=>path.isAbsolute(v??''))||!path.resolve(root).toLowerCase().startsWith('e:\\codexdata\\build\\videoline\\silent-search-'))throw Error('explicit isolated root and references required');
+await fs.mkdir(root);const read=async file=>JSON.parse(await fs.readFile(file,'utf8')),config=await read(configRef),baseline=await read(baselineRef),oldCaptureRef=path.join(path.dirname(baselineRef),'goals/capture.json'),oldBytes=await fs.readFile(oldCaptureRef),oldCapture=JSON.parse(oldBytes),visualOcr=await read(config.ocrConfigRef);
+const targets=baseline.rows.filter(r=>r.statistics?.sampleCount>=30).slice(0,3).map(r=>({creatorId:r.creatorId,name:r.name}));if(targets.length!==3)throw Error('three previous substantial real samples required');
+const policy={...goalPolicy,recentTarget:40,maxProfilePages:6,maxContentDetails:1,detailAuditCount:1,contentKeyword:'留学'},summary={version:'silent-known-comparison.1',sourceKind:'real_known_account_reobservation_not_new_search',startedAt:new Date().toISOString(),state:'running',targets,policy,baselineRef,oldCaptureRef,oldCaptureSha256:createHash('sha256').update(oldBytes).digest('hex'),sameObservationTime:false,manual:[],paidCalls:0,businessWrites:0,automaticHeadedFallback:false};
+const save=()=>fs.writeFile(path.join(root,'comparison.json'),JSON.stringify(summary,null,2));await save();let session,stopPoll;
+const controller=new AbortController(),timer=setTimeout(()=>controller.abort('bounded_acceptance_timeout'),12*60000);
+const manual=async({page,inspection,signal})=>{if(summary.manual.length>=2)throw Error('manual_takeover_budget_exhausted');const entry={state:'waiting_for_user',gate:inspection.code,startedAt:new Date().toISOString(),sameHeadlessPage:true};summary.manual.push(entry);await save();const relay=await openSilentManualTakeover({page,signal});console.log(JSON.stringify({manualTakeoverUrl:relay.url}));try{Object.assign(entry,await relay.done);}catch(e){entry.state=e.message;throw e;}finally{entry.finishedAt=new Date().toISOString();await relay.close();await save();}};
+try{
+ for(const ref of config.previousWorkbenchRefs??[]){let server;try{server=await read(ref);}catch(e){if(e.code==='ENOENT')continue;throw e;}const u=new URL(server.url);if(u.hostname!=='127.0.0.1'||u.protocol!=='http:')throw Error('invalid_workbench_reference');let state;try{const response=await fetch(u.origin+'/api/state',{signal:AbortSignal.timeout(1500)});if(response.ok)state=await response.json();}catch{}if(state?.activeRunId||state?.loginOpen)throw Error('shared_profile_busy');}
+ session=await CreatorBrowserSession.open({pw:config.pwModule,profile:config.browserProfile,headless:true,visualOcr:true});const version=await session.cdp.send('Browser.getVersion');summary.browser={headless:true,userAgent:version.userAgent};await save();stopPoll=setInterval(()=>fs.access(path.join(root,'stop.request')).then(()=>controller.abort('operator_stop')).catch(()=>{}),1000);
+ const capture=await collectCreatorGoals({targets,out:path.join(root,'goals'),pw:config.pwModule,profile:config.browserProfile,browserSession:session,policy,visualOcr,signal:controller.signal,onAccessGate:manual,onProgress:e=>console.log(JSON.stringify({name:e.name,goal:e.goal,samples:e.recent??e.selected??null}))});
+ summary.captureState=capture.state;summary.stopReason=capture.stopReason??null;
+ summary.rows=capture.rows.map(row=>{const old=oldCapture.rows.find(r=>r.creatorId===row.creatorId),oldIds=new Set(old?.recent.works.map(w=>w.workId)),current=row.recent.works,overlap=current.filter(w=>oldIds.has(w.workId));return{name:row.name,creatorId:row.creatorId,identity:row.basic.identityBound,followers:row.basic.followers,recent:current.length,previousRecent:old?.recent.works.length??0,overlap:overlap.length,currentOnly:current.length-overlap.length,previousOnly:oldIds.size-overlap.length,metricCoverage:row.performance.metricCoverage,pagination:row.recent.pagination,stopReason:row.recent.stopReason,responseReadStates:row.responseReads?.map(r=>({kind:r.kind,state:r.state})),naturalVisualRecords:(row.visualMetrics??[]).length,metricsByType:row.performance.byType};});await save();
+ if(capture.state==='completed'){
+  const last=capture.rows.at(-1),audit=last.metricAudits.at(-1),work=last.recent.works.find(w=>w.workId===audit?.workId)??last.timeline.find(w=>w.workId===audit?.workId);
+  if(work&&session.page.url().split('?')[0]===work.sourceUrl){const inspection=await inspectDouyinAccess(session.page);if(inspection.code!=='no_explicit_access_prompt')await manual({page:session.page,inspection,signal:controller.signal});
+   const masked=Object.fromEntries(['likes','comments','favorites','shares'].map(k=>[k,{status:'not_provided',value:null}]));
+   const visual=await readDetailMetricScreenshots(session.page,{work,out:path.join(root,'controlled-ocr'),existingMetrics:masked,identityBound:audit.identityBound,visualOcr});
+   summary.controlledOcr={sourceKind:'real_screenshot_with_deliberately_masked_input_not_natural_missing',workId:work.workId,creatorId:work.creatorId,rawCaptureUnmodified:true,...visual,comparisons:visual.results.map(r=>({metric:r.metric,state:r.state,accepted:r.accepted,observedDisplay:r.visual?.display??null,recognized:r.replacement?.value??null,reference:work.metrics[r.metric]?.value??null,exactMatch:r.accepted?r.replacement.value===work.metrics[r.metric]?.value:null}))};
+  }else summary.controlledOcr={state:'not_run_page_binding_unavailable'};
+ }
+ summary.dataMet=summary.rows.length===3&&summary.rows.every(r=>r.identity&&r.followers.value!==null&&r.recent>=20&&['likes','comments','favorites','shares'].every(k=>r.metricCoverage[k].valid/r.metricCoverage[k].total>=0.95));summary.state='observed';summary.fullAcceptance=false;
+}catch(e){summary.state='failed';summary.error=e.message;}
+finally{clearTimeout(timer);clearInterval(stopPoll);if(session)await session.close().catch(e=>{summary.closeError=e.message;});summary.session=session?.record()??null;summary.finishedAt=new Date().toISOString();await save();console.log(JSON.stringify({state:summary.state,dataMet:summary.dataMet,rows:summary.rows?.map(r=>({name:r.name,recent:r.recent,overlap:r.overlap})),ocr:summary.controlledOcr?.comparisons,closed:summary.session?.closed}));}

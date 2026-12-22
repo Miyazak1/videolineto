@@ -1,0 +1,2 @@
+import fs from'node:fs/promises';import path from'node:path';import{saveDiscoveryRunArtifacts}from'./lib/discovery-run-artifacts.mjs';
+const root=process.argv[2];let count=0;for(const id of await fs.readdir(path.join(root,'runs'))){if(!/^run_[a-f0-9]{32}$/.test(id))continue;const dir=path.join(root,'runs',id);let report;try{report=JSON.parse(await fs.readFile(path.join(dir,'result.json'),'utf8'));}catch(e){if(e.code==='ENOENT')continue;throw e;}await saveDiscoveryRunArtifacts(dir,report);count++;}console.log(JSON.stringify({exported:count}));

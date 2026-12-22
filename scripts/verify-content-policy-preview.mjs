@@ -1,0 +1,21 @@
+import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import{createRequire}from'node:module';import{pathToFileURL}from'node:url';
+const out=process.argv[2];if(!path.isAbsolute(out??''))throw new Error('absolute preview directory required');
+const report=JSON.parse(await fs.readFile(path.join(out,'report.json'),'utf8'));
+assert.equal(report.authors.length,4);assert.equal(report.after.version,'candidate-triage.2');
+assert.ok(report.authors.every(a=>a.before.state==='needs_evidence'&&a.after.state==='recommendable'));
+assert.equal(report.authors.reduce((n,a)=>n+a.after.sampleQuality.knownMissingWorkIds.length,0),2);
+assert.ok(report.authors.every(a=>a.after.confidence.level==='limited'&&a.after.shortlistConfirmed===false&&a.after.plan.executionAllowed===false));
+const{chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1130-1169-0_26.1130.1169.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+const browser=await chromium.launch({channel:'msedge',headless:true,chromiumSandbox:true});const checks=['same_four_authors_reassessed_old_and_new','known_coverage_gaps_retained','no_approval_or_execution'];
+try{const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.name));page.on('request',r=>requests.push(r.url()));
+ await page.goto(pathToFileURL(path.join(out,'preview.html')).href);
+ assert.equal(await page.locator('article[data-creator]').count(),4);assert.ok((await page.locator('.new-state').allInnerTexts()).every(t=>t==='内容规则可推荐'));checks.push('four_new_recommendations_rendered');
+ assert.ok((await page.locator('.quality').allInnerTexts()).some(t=>t.includes('已知作品未出现在主页')));checks.push('coverage_warning_visible');
+ assert.ok((await page.locator('body').innerText()).includes('不再是推荐前提'));checks.push('revised_gate_visible');
+ assert.ok(report.authors.every(a=>a.statistics.metrics.plays.mean===null));checks.push('unknown_plays_not_filled');
+ assert.equal(await page.locator('button,input,form,script').count(),0);checks.push('read_only_no_mutation_controls');
+ assert.deepEqual(errors,[]);assert.ok(requests.every(u=>u.startsWith('file:')));checks.push('no_errors_or_external_requests');
+ await page.screenshot({path:path.join(out,'desktop.png')});await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);checks.push('mobile_width_contained');await page.screenshot({path:path.join(out,'mobile.png')});
+}finally{await browser.close();}
+await fs.writeFile(path.join(out,'browser-verification.json'),JSON.stringify({passed:checks.length,checks},null,2));console.log(JSON.stringify({passed:checks.length,checks}));

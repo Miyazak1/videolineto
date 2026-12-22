@@ -1,0 +1,4 @@
+import React from 'react';
+export function RecentFirstFunnel({funnel}){if(!funnel)return null;const stages=[['可见作者线索',funnel.observedAuthors],['近期且相关',funnel.recentRelevantAuthors],['去重后新作者',funnel.discoveredAuthors],['完成预检',funnel.preflightChecked],['通过预检',funnel.preflightPassed],['已采互动',funnel.metricsCollected],['符合原规则',funnel.matched]],max=Math.max(1,...stages.map(s=>s[1]));
+ return <section aria-label="近期优先筛选漏斗" className="ms-funnel"><h3>从近期内容到符合条件的博主</h3><div className="ms-funnel-grid">{stages.map(([label,count],i)=><div className="ms-funnel-card" key={label}><span>{label}</span><strong>{count} <small>个账号</small></strong><div className="ms-funnel-track"><div style={{width:(count/max*100)+'%',background:i===stages.length-1?'#18b59d':'#7189ff'}}/></div></div>)}</div><p>预检未通过 {funnel.heldBeforeMetrics} 位 · 排除历史已查 {funnel.historicalExcludedAuthors} 位。预检通过后才采互动，未知不算符合。</p><small>按平台账号ID去重，不保证不同账号属于不同真人；展示当前已保存的有限扫描进度，不代表全平台覆盖。</small></section>;
+}

@@ -1,0 +1,22 @@
+import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import{zstdDecompressSync}from'node:zlib';import{createHash}from'node:crypto';
+const out=path.resolve(process.argv[2]??'');if(!/^E:\\CodexData\\build\\videoline\\default-desktop-env-[A-Za-z0-9-]+$/i.test(out))throw Error('isolated output required');
+const read=async p=>JSON.parse(await fs.readFile(p,'utf8')),config=await read(path.join(out,'configuration.json')),launch=await read(path.join(out,'cold-launch.json')),envSource=await read(path.join(out,'env-source.json')),checks=[],check=(n,v)=>{assert.ok(v,n);checks.push(n);};
+check('default shortcut cold launch without injected key',launch.projectLauncherUsed===false&&launch.parentProviderKeyPresent===false&&launch.launchVia==='C:/Users/pc/Desktop/DeepSeek Harness.lnk');
+check('single source .env link, no copied secret',config.symbolicLink===true&&config.secretCopied===false&&(await fs.realpath(config.desktopEnvReference)).toLowerCase()===(await fs.realpath(config.sourceReference)).toLowerCase());
+check('native source is profile project-env pointing to original file',envSource.configured&&envSource.source==='project-env'&&envSource.matchesExplicitSource&&envSource.secretCopied===false);
+const root='C:/Users/pc/.dsh/sessions/--E-videoline-.runtime-daily-chat-workspace--',prompt='帮我看一下这个聊天能否使用博主搜索，以及现在的授权状态。只查询，不要启动搜索，不要申请授权，不要调用终端或修改文件。';
+const recent=await Promise.all((await fs.readdir(root)).filter(n=>/^session-[a-f0-9-]{36}$/.test(n)).map(async id=>{const file=path.join(root,id,'session.v4.jsonl.zstd');try{return{id,file,mtime:(await fs.stat(file)).mtimeMs};}catch{return null;}}));
+let session,events;for(const row of recent.filter(Boolean).sort((a,b)=>b.mtime-a.mtime).slice(0,3)){const decoded=zstdDecompressSync(await fs.readFile(row.file)).toString().trim().split('\n').map(JSON.parse);if(decoded.some(e=>e.type==='user/message'&&e.data.content?.some(c=>c.text===prompt))){session=row;events=decoded;break;}}
+check('new ordinary native Chat has exact natural-language demand',Boolean(session)&&!prompt.includes('@'));
+const calls=events.filter(e=>e.type==='tool/call').map(e=>({callId:e.data.callId,name:e.data.name,input:JSON.parse(JSON.parse(e.data.arguments).input)}));
+check('model actually chose only search access status',calls.length===1&&calls[0].name==='media_ops_search_access'&&calls[0].input.action==='status');
+const resultEvent=events.find(e=>e.type==='tool/result'&&e.data.message?.toolCallId===calls[0].callId),result=JSON.parse(resultEvent.data.message.content.filter(c=>c.type==='text').map(c=>c.text).join(''));
+check('real plugin result preserves new-chat authorization boundary',result.ok===true&&result.value.authorized===false&&result.value.actions.length===0);
+const replies=events.filter(e=>e.type==='assistant/message'&&e.data.usage),tools=events.filter(e=>e.type==='request/header').flatMap(e=>e.data.header?.tools??[]);
+check('real model replied after cold launch',replies.length>0);check('ordinary tool catalog retained',tools.some(t=>!t.name.startsWith('media_ops_search_')));
+const data='E:/CodexData/build/videoline/daily-harness-chat-20261207-01/data/runs',records=await Promise.all((await fs.readdir(data)).filter(n=>/^run_[a-f0-9]{32}$/.test(n)).map(id=>read(path.join(data,id,'status.json'))));
+check('no new platform search, all 6 previous tasks preserved',records.length===6&&records.every(r=>r.state==='completed'||r.state==='stopped'));
+check('old demonstration unchanged',createHash('sha256').update(await fs.readFile(path.join(data,'run_323adfd85737444aa933f0660f6c52ae/result.json'))).digest('hex')==='dd1bdcb03d189d154d9d93d74d1b0d6b7c0581a8339b1307c17b6e56fb5bf2ea');
+const profile=await read('C:/Users/pc/.dsh/profiles/desktop/package.json');check('existing sidebar plugin still installed',profile.dependencies?.['videoline-media-chat']==='link:E:/CodexData/build/videoline/daily-sidebar-20261207-01/plugin');
+const output={at:new Date().toISOString(),checks,sessionId:session.id,nativeSessionLog:session.file,prompt,toolCalls:calls,pluginResult:result,modelResponses:replies.length,platformCalls:0,businessWrites:0,credentialCopied:false,unchangedShortcutTarget:'E:/DSH/DeepSeek Harness.exe',envSourceReference:config.sourceReference};
+await fs.writeFile(path.join(out,'acceptance.json'),JSON.stringify(output,null,2),{flag:'wx'});console.log(JSON.stringify({checks:checks.length,sessionId:session.id,modelResponses:replies.length,platformCalls:0,passed:true}));

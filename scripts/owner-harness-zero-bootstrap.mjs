@@ -1,0 +1,13 @@
+import {network} from './lib/cli-preload.mjs';
+import path from 'node:path';
+import fs from 'node:fs';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import {loadIsolation,canonicalPath} from './lib/isolation.mjs';
+const m=loadIsolation(process.env.MEDIA_ISOLATION_MANIFEST,{workspaceRoot:fileURLToPath(new URL('../',import.meta.url))});if(process.env.MEDIA_ZERO_PLATFORM_ONLY!=='1'||canonicalPath(process.env.DSH_HOME)!==canonicalPath(m.hostHome)||canonicalPath(process.env.MEDIA_ZERO_PLATFORM_ROOT)!==canonicalPath(m.runRoot))throw Error('zero host root mismatch');
+const stage=phase=>fs.writeFileSync(path.join(m.reportsRoot,'bootstrap-stage-'+process.pid+'.json'),JSON.stringify({phase,at:new Date().toISOString(),pid:process.pid,network:network.snapshot()}));stage('before_cli_import');
+delete process.env.DEEPSEEK_API_KEY;
+process.zeroPlatformNetworkSnapshot=()=>network.snapshot();
+const {runCli}=await import(pathToFileURL(path.join(m.dependencies.runtimeRoot,'node_modules/@deepseek-ai/dsh/lib/bin.js')).href);
+stage('before_run_cli');
+await runCli({packageManager:{command:process.execPath,args:['--import',new URL('./lib/cli-preload.mjs',import.meta.url).href,'E:/DSH/resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs']}});
+stage('run_cli_returned');

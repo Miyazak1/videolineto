@@ -1,0 +1,14 @@
+import fs from 'node:fs/promises';import path from 'node:path';
+import {runDouyinSearchTrial} from './lib/douyin-search-trial.mjs';
+const[out,playwrightModule,profile]=process.argv.slice(2);await fs.mkdir(out);
+const base={keywords:['英国 本科 留学'],rule:{groups:[{id:'topic',terms:['留学']}],excludedTerms:[]},maxAuthors:1,maxWorks:2,maxMinutes:2,maxNavigations:3};
+const checks=[];const check=(name,ok)=>{checks.push({name,ok:Boolean(ok)});if(!ok)throw Error(name);};
+const save=name=>async r=>fs.writeFile(path.join(out,name+'.json'),JSON.stringify(r,null,2));
+const controller=new AbortController();
+const cancelled=await runDouyinSearchTrial({need:base,runId:'cancel_boundary',profile,playwrightModule,save:save('cancel'),signal:controller.signal,onEvent:e=>{if(e.kind==='search')controller.abort();}});
+check('搜索阶段后取消被保存',cancelled.state==='stopped'&&cancelled.stopReason==='cancelled');check('取消后不进入作品补样',cancelled.observations.length===0&&cancelled.navigations===1);
+const limited=await runDouyinSearchTrial({need:base,runId:'navigation_limit',profile,playwrightModule,save:save('limit')});
+check('导航上限严格执行',limited.navigations<=3);check('导航上限不报告完整完成',limited.state==='stopped'&&limited.stopReason==='navigation_limit');
+check('停止仍保留部分结果',limited.result.merged.candidateCount===1&&limited.observations.length===1);
+check('无业务或付费动作',[cancelled,limited].every(r=>r.businessWrites===0&&r.paidCalls===0));
+await fs.writeFile(path.join(out,'verification.json'),JSON.stringify({checks},null,2));console.log(JSON.stringify({checks}));

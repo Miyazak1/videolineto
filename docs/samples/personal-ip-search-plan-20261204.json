@@ -1,0 +1,17 @@
+{
+  "version": "personal-ip-search-plan.1",
+  "purpose": "扩大新账号搜索与个人IP排除边界验证；不是独立人工标注准确率验收",
+  "selection": "convenience_sample_search_order_fixed_before_outcomes",
+  "need": {
+    "keywords": ["英国 本科 留学", "Alevel 学姐", "国际本科 规划", "留学生活 学长"],
+    "rule": {
+      "groups": [{"id": "study", "terms": ["留学", "留学生"]}, {"id": "undergraduate", "terms": ["本科", "高考", "Alevel", "A-level"]}],
+      "excludedTerms": [], "minimumSupportingWorks": 2
+    },
+    "maxAuthors": 24, "maxWorks": 4, "maxMinutes": 15, "maxNavigations": 150,
+    "personalIpOnly": true, "targetedSupplement": true
+  },
+  "sampling": "每账号先核对最多2条近期可见作品，内容不足时正常操作账号内搜索本科；全部详情总计不超过4条。官方机构号跳过作品采集。",
+  "exclusions": "前轮16账号及最近试运行3账号；输出记录排除ID，不修改旧结果。",
+  "review": "个人定位、机构关联与内容匹配分开；真实身份和隐蔽归属未验证。待独立人工标注后方可计算推荐准确率。"
+}

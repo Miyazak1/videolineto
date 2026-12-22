@@ -1,0 +1,10 @@
+import fs from'node:fs/promises';import path from'node:path';import{createRequire}from'node:module';
+import{hash}from'../src/discovery/candidates.mjs';import{classifyDouyinAccess,projectDouyinWork}from'../src/discovery/douyin-browser-evidence.mjs';
+import{collectOwnershipProfiles}from'./lib/douyin-ownership-capture.mjs';
+const[input,out,pw,profile,subsetFile]=process.argv.slice(2);if(![input,out,pw,profile].every(p=>path.isAbsolute(p??'')))throw Error('absolute source/output/module/authorized profile required');
+const source=JSON.parse(await fs.readFile(input,'utf8')),subset=subsetFile?JSON.parse(await fs.readFile(subsetFile,'utf8')):null;
+if(subset&&(subset.version!=='ownership-subset-plan.1'||subset.sourceRunDigest!==hash(source)||!Array.isArray(subset.targetCreatorIds)||subset.targetCreatorIds.length<1||subset.targetCreatorIds.length>30||new Set(subset.targetCreatorIds).size!==subset.targetCreatorIds.length||subset.targetCreatorIds.some(id=>!source.result.authors.some(a=>a.creatorId===id))))throw Error('invalid frozen ownership subset');
+const targets=subset?subset.targetCreatorIds.map(id=>source.result.authors.find(a=>a.creatorId===id)):source.result.authors.filter(a=>a.decision.state==='account_type_review');
+if(!subset&&(targets.length!==22||new Set(targets.map(a=>a.creatorId)).size!==22))throw Error('exactly 22 distinct frozen targets required');
+const report=await collectOwnershipProfiles({source,out,pw,profile,targetCreatorIds:targets.map(a=>a.creatorId),sourcePath:input,onEvent:e=>console.log(JSON.stringify(e))});
+console.log(JSON.stringify({state:report.state,rows:report.rows.length,navigations:report.navigations,stopReason:report.stopReason}));

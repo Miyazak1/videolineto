@@ -1,0 +1,5 @@
+import fs from'node:fs/promises';import path from'node:path';import{unifiedCandidatesPage}from'./lib/unified-candidates-page.mjs';
+const[out,validationFile]=process.argv.slice(2),report=JSON.parse(await fs.readFile(path.join(out,'report.json'),'utf8')),validation=validationFile?JSON.parse(await fs.readFile(validationFile,'utf8')):null;
+await fs.writeFile(path.join(out,'preview.html'),unifiedCandidatesPage(report,validation));
+await fs.writeFile(path.join(out,'human-review-template.json'),JSON.stringify({version:'unified-candidate-human-review.1',sourceRunDigest:report.sourceRunDigest,evidenceDigest:report.evidenceDigest,instructions:'独立标注内容相关性和账号定位，填写来源依据；系统排序和动作不能充当真值标签。',rows:report.rows.map(r=>({creatorId:r.creatorId,name:r.name,profile:r.profile,works:r.content.works.map(w=>({workId:w.workId,title:w.title,publishedAt:w.publishedAt,observedAt:w.observedAt})),contentLabel:null,ownershipLabel:null,reason:null,reviewer:null,reviewedAt:null}))},null,2));
+console.log(JSON.stringify({file:path.join(out,'preview.html'),count:report.candidateCount,validationCount:validation?.candidateCount??null}));

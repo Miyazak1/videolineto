@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {waitForManualPageReadiness} from '../scripts/lib/manual-page-readiness.mjs';
+function fixture({gateAt=Infinity,listAt=Infinity,visible=true}={}){let at=0;return{page:{locator:()=>({count:async()=>Number(at>=listAt),first:()=>({isVisible:async()=>visible})})},options:{inspect:async()=>({code:at>=gateAt?'security_verification_required':'no_explicit_access_prompt',title:at?'search':''}),now:()=>at,sleep:async ms=>{at+=ms;},timeoutMs:100,pollMs:10}};}
+test('commit with no prompt waits for a delayed challenge without refreshing',async()=>{const f=fixture({gateAt:40}),r=await waitForManualPageReadiness(f.page,f.options);assert.equal(r.state,'manual_gate_visible');assert(r.checks>1);assert.equal(r.authenticationVerified,false);});
+test('blank or hidden result DOM remains loading, never authenticated',async()=>{for(const f of [fixture(),fixture({listAt:0,visible:false})]){const r=await waitForManualPageReadiness(f.page,f.options);assert.equal(r.state,'loading_unconfirmed');assert.equal(r.authenticationVerified,false);}});
+test('visible results are checked again for an overlay arriving during rendering',async()=>{const f=fixture({listAt:0});let checks=0;f.options.inspect=async()=>({code:++checks===1?'no_explicit_access_prompt':'security_verification_required'});assert.equal((await waitForManualPageReadiness(f.page,f.options)).state,'manual_gate_visible');});
+test('delayed visible results are readiness evidence, not authentication proof',async()=>{const f=fixture({listAt:30}),r=await waitForManualPageReadiness(f.page,f.options);assert.equal(r.state,'results_visible');assert.equal(r.authenticationVerified,false);assert(r.checks>2);});

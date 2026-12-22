@@ -1,0 +1,18 @@
+export function reviewItems(result){
+ if(result?.version!=='manual-supplement-preview.1'||result.preflight!=='passed'||result.persisted!==false||result.executionAllowed!==false||!Array.isArray(result.changes))throw new TypeError('passed sandbox preview required');
+ if(result.changes.length<1||result.changes.length>30||new Set(result.changes.map(w=>w.workId)).size!==result.changes.length||!['operator_supplied','demonstration'].includes(result.dataKind)||![result.baselineDigest,result.batchDigest].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)))throw new TypeError('valid bound preview required');
+ const items=[];for(const w of result.changes)for(const [kind,label] of [['owner','核对原作品BVID与作者UID归属'],['content','核对完整标题与发布时间，记录截断或不一致'],['observation','核对观察时间及来源可追溯性']])items.push({id:`${kind}:${w.workId}`,workId:w.workId,label,sourceUrl:w.sourceUrl});
+ if(result.profileChange.after.bio!==null)items.push({id:'profile',label:'核对本次简介来源和完整性；名称不能代替身份',workId:null});
+ items.push({id:'coverage',label:result.coverageChange.after.selection==='recent_chronological'?'核对近期时间区间、连续顺序、缺页与去重证据':'确认资料仅为精选或未知采样，未视为近期连续全集',workId:null});return items;
+}
+const sameScope=(a,b)=>a&&b&&['projectId','runId','queryId'].every(k=>a[k]===b[k])&&Object.keys(a).length===3&&Object.keys(b).length===3;
+export function reviewBasis(result,scope){reviewItems(result);return {scope:structuredClone(scope),candidateKey:result.candidateKey,baselineDigest:result.baselineDigest,batchDigest:result.batchDigest};}
+export function evaluateManualReview(result,scope,draft){
+ const items=reviewItems(result),basis=reviewBasis(result,scope);if(!draft||!sameScope(draft.basis?.scope,basis.scope)||['candidateKey','baselineDigest','batchDigest'].some(k=>draft.basis[k]!==basis[k]))throw new TypeError('review_basis_mismatch');
+ if(!Array.isArray(draft.sources)||new Set(draft.sources.map(s=>s.id)).size!==draft.sources.length||draft.sources.some(s=>!items.some(i=>i.id===s.id)))throw new TypeError('review_items_mismatch');
+ const issues=[],sources=new Map(draft.sources.map(s=>[s.id,s]));let unresolved=0,problems=0;
+ for(const item of items){const s=sources.get(item.id);if(!s||!['unreviewed','checked','unknown','issue'].includes(s.status)||s.status==='unreviewed'){issues.push({path:item.id,message:'尚未填写本项核对声明。'});unresolved++;continue;}if(s.status==='unknown'){issues.push({path:item.id,message:'来源仍未知，不能据此进入正式确认。'});unresolved++;}if(s.status==='issue'){issues.push({path:item.id,message:'已记录来源问题，须先处理再重算或复核。'});problems++;}if(typeof s.note!=='string'||!s.note.trim()||s.note.length>500)issues.push({path:item.id,message:'请填写1至500字符核对依据或问题说明；选中不等于有证据。'});}
+ for(const [k,message] of [['differenceRead','请确认已查看前后差异。'],['limitsRead','请确认规则分层不代替来源真实性或商业适配判断。'],['unknownsKept','请确认未将未知或缺失当成已核实。']])if(draft.rules?.[k]!==true)issues.push({path:k,message});
+ if(typeof draft.ruleNote!=='string'||!draft.ruleNote.trim()||draft.ruleNote.length>500)issues.push({path:'ruleNote',message:'请填写1至500字符规则复核说明与剩余问题。'});
+ const notesComplete=issues.length===0;return {version:'manual-review-checklist.1',basis,formatStage:'passed_not_source_verification',sourceStage:problems?'problems_recorded':unresolved?'pending_verification':notesComplete?'declarations_complete_not_authenticated':'notes_incomplete',ruleStage:notesComplete?'difference_review_notes_complete':'difference_review_incomplete',shortlistStage:'not_confirmed_separate_authorized_human_action_required',notesComplete,demonstration:result.dataKind==='demonstration',issues,afterState:result.after.state,sourceVerified:false,shortlistConfirmed:false,approvalGranted:false,persisted:false,executionAllowed:false};
+}

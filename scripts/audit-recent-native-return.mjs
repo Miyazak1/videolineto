@@ -1,0 +1,15 @@
+import fs from 'node:fs/promises';
+import {DatabaseSync} from 'node:sqlite';
+import {hash} from '../src/discovery/candidates.mjs';
+const root='E:/CodexData/build/videoline/recent-direct-comparison-20261210-01';
+const status=JSON.parse(await fs.readFile(root+'/status.json','utf8'));
+const logs=(await fs.readFile(root+'/diagnostics/'+status.gateId+'.jsonl','utf8')).trim().split('\n').map(JSON.parse);
+const baseline=JSON.parse(await fs.readFile('E:/CodexData/build/videoline/durable-chat-live-20261210-03/reports/before-native-comparison-01.json','utf8'));
+const db=new DatabaseSync('E:/CodexData/build/videoline/durable-chat-live-20261210-01/data/durable-goals.sqlite',{readOnly:true});
+const digests={}; for(const name of Object.keys(baseline.digests))digests[name]=hash(db.prepare('SELECT * FROM '+name+' ORDER BY rowid').all());
+const worker=db.prepare('SELECT state,active_goal FROM worker_slots').get(); db.close();
+const unchanged=JSON.stringify(digests)===JSON.stringify(baseline.digests);
+if(status.state!=='closed'||worker.state!=='stopped'||worker.active_goal!==null||!unchanged)throw Error('preservation_or_profile_release_failed');
+const report={at:new Date().toISOString(),status,verification:logs.filter(r=>r.kind==='captcha_business_status'||r.path==='/captcha/verify'),visibleResultCheck:{method:'native_AX_after_explicit_user_return',videoLinksVisible:true,firstVisibleVideoId:'7717087194653644031',captchaVisible:false,sortSelectionNotIndependentlyProven:true},worker,businessTablesUnchanged:unchanged,digests,conclusion:'native_human_verification_business_code_200_and_search_results_visible',causalIsolation:false,limits:['headed/native input/new context/new challenge changed together','no proof of general headless failure','subsequent silent collection not yet verified']};
+await fs.writeFile(root+'/native-return-audit-01.json',JSON.stringify(report,null,2),{flag:'wx'});
+console.log(JSON.stringify({closed:status.state,worker,unchanged,codes:report.verification.filter(r=>r.kind==='captcha_business_status').map(r=>r.codes)}));

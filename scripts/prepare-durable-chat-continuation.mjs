@@ -1,0 +1,11 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {prepareIsolation,loadIsolation,parseOptions} from './lib/isolation.mjs';
+const o=parseOptions(process.argv.slice(2),['--previous-manifest','--run-id']),previous=loadIsolation(o['--previous-manifest']);if(!previous.runId.startsWith('durable-chat-live-'))throw Error('isolated durable Chat only');
+const original=JSON.parse(await fs.readFile(path.join(previous.runRoot,'chat-config.json'),'utf8')),oldWorker=JSON.parse(await fs.readFile(original.durableWorkerConfig,'utf8')),oldAdapter=JSON.parse(await fs.readFile(oldWorker.adapterConfig,'utf8'));
+const {manifest:m,file}=prepareIsolation({runId:o['--run-id'],runtimeRoot:previous.dependencies.runtimeRoot,esbuildModule:previous.dependencies.esbuildModule}),workerRoot=path.join(m.runRoot,'worker');await fs.mkdir(workerRoot);
+const worker={...oldWorker,workerScript:path.join(workerRoot,'lib','goal-worker.mjs'),adapterModule:path.join(workerRoot,'lib','browser-adapter.mjs'),adapterConfig:path.join(workerRoot,'runtime-config.json'),logRoot:path.join(workerRoot,'logs')};
+await fs.writeFile(worker.adapterConfig,JSON.stringify({...oldAdapter,manualBridgeRef:path.join(workerRoot,'manual-bridge.json')},null,2),{flag:'wx'});
+const workerRef=path.join(m.runRoot,'worker-config.json');await fs.writeFile(workerRef,JSON.stringify(worker,null,2),{flag:'wx'});await fs.writeFile(path.join(m.runRoot,'chat-config.json'),JSON.stringify({...original,durableWorkerConfig:workerRef},null,2),{flag:'wx'});
+await fs.writeFile(path.join(m.runRoot,'continuation.json'),JSON.stringify({originalManifest:o['--previous-manifest'],originalDataRoot:original.dataRoot,originalGoalDatabase:original.durableGoalDatabase,originalCollectorRoot:oldAdapter.dataRoot,newPluginRoot:m.pluginRoot,nativeProfileUnchanged:true,installed:false},null,2),{flag:'wx'});
+console.log(JSON.stringify({manifest:file,config:path.join(m.runRoot,'chat-config.json'),plugin:m.pluginRoot,originalDataRoot:original.dataRoot,installed:false}));

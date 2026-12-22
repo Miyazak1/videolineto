@@ -1,0 +1,13 @@
+{
+  "version": "probe-r1.1",
+  "requests": [
+    {
+      "id": "douyin-video-search-01",
+      "platform": "douyin",
+      "action": "searchWorks",
+      "parameters": { "keyword": "本科申请", "cursor": 0 },
+      "priceMicrousd": null,
+      "priceCheckedAt": null
+    }
+  ]
+}

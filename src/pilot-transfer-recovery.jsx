@@ -1,0 +1,6 @@
+import React,{useState,useRef,useEffect} from 'react';
+export function TransferRecovery({projectId,operationId,call,openCandidate}){
+ const [result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),generation=useRef(0);
+ useEffect(()=>{setResult(null);setError('');setBusy(false);return()=>{generation.current++;};},[projectId,operationId]);
+ return <section className="card" aria-label="转入异常核查"><h3>原转入操作核查</h3><p>原编号 {operationId}。此入口只读，页面刷新失败时仍可使用。</p><button disabled={busy} onClick={async()=>{const g=++generation.current;setBusy(true);setResult(null);setError('');try{const r=await call('lookupOperation',{projectId,operationId});if(g!==generation.current)return;if(r.state==='committed'&&r.historical.command==='transferDiscoveryCandidates'&&r.projectId===projectId)setResult(r);else setError('当前范围无可显示回执，不代表未提交；保留原编号，不重复转入。');}catch{if(g===generation.current)setError('核查暂不可用，保留编号，不重新提交。');}finally{if(g===generation.current)setBusy(false);}}}>核查最近转入操作</button>{error&&<p role="alert">{error}</p>}{result&&<div role="status"><p>原转入已提交；当前来源依据{result.current.basisCurrent?'有效':'已变化'}，不表示名单已确认。</p>{result.historical.metadata.candidates.map((c,i)=><button key={c.candidateId} onClick={()=>openCandidate(c.candidateId)}>恢复打开候选（{i+1}）</button>)}</div>}</section>;
+}
